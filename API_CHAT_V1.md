@@ -88,3 +88,45 @@ Visitor `POST .../delivered {last_delivered_sequence}` и прежний `POST .
 Operator cookie/CSRF API: `GET /api/v1/availability`, `POST /api/v1/availability {status: available|away|offline, revision}`. Истёкший heartbeat выглядит offline, stale revision=409; heartbeat поддерживается каждые 30 с при открытой вкладке, lease 90 с. Logout выключает статус и повышает revision.
 
 Chat managers: `GET /api/v1/routing` (rules/states), `PUT /api/v1/routing/channels/{channel}` с `{revision, department_id?, strategy: round_robin|least_load, operator_ids: [], fallback_user_id?, is_active}`. Новое правило revision=0; сохранённое возвращает +1. Empty operator_ids — все eligible кроме reserve. Global правило только для department=null, department rule отдельно. Cross-tenant/department/disabled/non-chat targets запрещены. `PUT /api/v1/routing/operators/{userId} {capacity:1..100, schedule:null|[{day:1..7,start:HH:mm,end:HH:mm}]}`; один интервал/день, start<end, timezone организации, [] без смен. Этот API не включает статус оператора и не меняет роли.
+
+## Настройки канала (Phase 7a)
+
+Configuration (`PUT /api/v1/widgets/{widget}`, поле `configuration`) — вложенный объект: `department_ids`, `name`, `options{language,sounds,hide_when_offline,deferred_load}`, `rating{enabled,scale 2|3|5,logic messages|resolved,after_messages,text_*}`, `operators{user_ids}`, `buttons{enabled,items≤3}`, `notifications{log_emails,offline_emails,timezone,send_logs,min_online,offline_plain}`, `design{desktop,mobile,font,color,client_message,pattern,texts}`, `auto_actions{rules}`, `contact_form{when before|during,fields[name,phone,email]}`, `consents{personal{type standard|custom,company,address,url},mailing{enabled,url}}`, `captcha{enabled,site_key,secret_key(write-only),threshold}`. Ответы редактора содержат `captcha.secret_set` вместо секрета. Публикация со стандартным согласием требует `company` и `address`. Старые плоские снимки читаются через `WidgetConfiguration::normalize()`.
+
+Публичные `/configuration` и `/frame` теперь дополнительно содержат `online` (есть ли доступные операторы канала, heartbeat ≤ 90 с) и `consent_url`; `notifications`, `operators`, `options.language`, секрет и порог captcha, выключенные правила не публикуются. `GET /widget/v1/channels/{id}/consent` — страница стандартного согласия (только данные организации, CSP `default-src 'none'`).
+
+`POST /widget/v1/channels/{id}/identify` дополнительно принимает `email` (по форме: required/optional/prohibited), `marketing_consent` (учитывается только если рассылка включена) и `captcha_token` (проверяется для первого контакта при включённой captcha; `422 captcha_token`, `503 captcha_unavailable`). Повтор с другим email — `409 identity_locked`.
+
+`POST /widget/v1/channels/{id}/rating` — bearer, `{score 1..5, comment?}`: `201` создана, `200` идемпотентный повтор, `409 rating_disabled|conversation_required|rating_not_available|rating_exists`, `422` если score выше шкалы. `GET .../conversations/current` возвращает `data.rating` (score или null). Operator payload диалога содержит `contact.email` и `rating`.
+### Личные быстрые ответы оператора
+
+Группы и кнопки принадлежат конкретному пользователю (user_id + organization_id), доступ — chat.reply; чужие или из другого tenant — 404. Лимиты: 30 групп, 200 кнопок.
+
+| Endpoint | Назначение |
+|---|---|
+| GET /api/v1/quick-reply-groups | Группы с кнопками `{id,name,buttons:[{id,group_id,title,body}]}` |
+| POST /api/v1/quick-reply-groups | `{name}` (уникально у пользователя) |
+| PUT /api/v1/quick-reply-groups/order | `{ids}` — порядок групп |
+| PATCH/DELETE /api/v1/quick-reply-groups/{id} | Переименование / удаление вместе с кнопками |
+| POST /api/v1/quick-reply-buttons | `{group_id,title,body}` |
+| PUT /api/v1/quick-reply-buttons/order | `{group_id,ids}` — порядок; кнопка из другой группы переносится |
+| PATCH/DELETE /api/v1/quick-reply-buttons/{id} | Изменение (в т.ч. `group_id`) / удаление |
+### Контекст визита и счётчики (Inbox, 19.12.2026)
+
+- `POST /widget/v1/channels/{id}/sessions` принимает необязательные `landing_url`, `referrer` (http/https; сохраняются только origin+path) и `utm_*` из landing_url (≤100 символов); неверные значения игнорируются без ошибки. Origin сайта по-прежнему обязателен.
+- `GET /api/v1/conversations/{id}` (operator) возвращает `data.visit = {landing_url, referrer, utm, browser, os, device, started_at}`; в списках `visit = null`. Payload диалога дополнен `last_sender` (visitor|operator|system|null) и `created_at`. Visitor API `visit` не отдаёт.
+- `GET /api/v1/conversations/counts` — счётчики вкладок `{incoming, mine}` по visibleTo(user); чужой tenant не учитывается.
+### Посетители сайта и источник перехода (19.12.2026)
+
+- Отслеживание **opt-in**: `options.track_visitors` в опубликованной версии виджета (по умолчанию `false`). Сайт обязан сообщить о нём в политике cookie/конфиденциальности.
+- `POST /widget/v1/channels/{id}/visits` — маяк SDK. Тело: `visitor_key` (`^[A-Za-z0-9-]{16,64}$`, случайный ключ из localStorage сайта), `url`, `title`, а при первом вызове `landing_url`, `referrer`. Только Origin сайта (как `/sessions`); 204; 403 `tracking_disabled`, если отслеживание выключено; 422 при неверном ключе. Лимит `widget-visits` (120/мин на IP+канал, 12/мин на ключ). В БД хранится только SHA-256 ключа; ключ не даёт доступа к истории чата.
+- Новый визит — после паузы `chat.visit_gap_minutes` (30). Источник определяется `App\Chat\TrafficSource`: `direct|yandex|google|telegram|max|vk|avito|referral|other` + `paid` (utm_medium cpc/ppc/paid…, yclid/gclid/vkclid, рекламные хосты). Значения click-id не сохраняются.
+- `POST /sessions` принимает необязательный `visitor_key`: сессия чата связывается с посетителем; `identify` привязывает контакт. Телефон по-прежнему не авторизует.
+- `GET /api/v1/visitors` (cookie, `chat.view`, только свой tenant): `scope=online|recent`, `q`, `channel_ids[]`, `segments[]` (`priority|returning|long|paid|no_dialog`). Ответ `data[]` (`id`, `online`, `source{key,paid,label,text}`, `geo`, `interest high|medium|low`, `dialogs`, `conversation`, `visits_count`, `pages_in_visit`, `duration_seconds`, `device`, `utm`, `ip` — только для `chat.manage`) и `meta{total,limit:300,online_total}`. Интерес — прозрачная эвристика (платный клик, повторный визит, ≥3 страниц, ≥3 мин, контакт, диалог), не ML.
+- Payload диалога содержит `avatar_seed`; в `GET /conversations/{id}` `visit` дополнен `source`, `geo`, `visits_count`, `pages_in_visit`, `current_url`, `current_title`, `online`, `ip` (только `chat.manage`).
+- Хранение: IP и гео — `visitors`, срок `chat.visitor_retention_days` (90) через `aidesk:prune-visitors` (ежедневно). Гео — локальный файл DB-IP Lite (`aidesk:geoip-update`, ежемесячно); при отсутствии файла гео пусто.
+### Управление, профиль и каналы (19.12.2026)
+
+- `GET /settings/channels` (Inertia, `directory.manage`): список сайтов-каналов с опубликованной версией, назначенными операторами (из `operators.user_ids` опубликованной версии; пусто = все активные операторы), активностью за 7 дней (`activity`, `week_total`) и числом диалогов в очереди (`pending`, только `Conversation::visibleTo`). Чужой tenant не попадает в выдачу.
+- `PATCH /settings/profile` `{name, avatar_seed|null}` — только свои имя и аватар (`avatar_seed` `[A-Za-z0-9_-]{1,40}`); e-mail и роль через этот запрос не меняются. `PUT /settings/profile/password` `{current_password, password, password_confirmation}` — минимум 12 символов, буквы и цифры, текущий пароль обязателен (422 `current_password`).
+- `auth.user.avatar_seed` передаётся в Inertia; личные настройки приложения (тема, звуки, горячие клавиши, браузерные уведомления) хранятся только в `localStorage` браузера (`aidesk-preferences-v1`), сервер их не получает.
