@@ -1,18 +1,27 @@
 <?php
 
 use App\Enums\Role;
+use App\Jobs\SendChannelNotification;
+use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\ConversationRating;
 use App\Models\Department;
+use App\Models\OperatorState;
 use App\Models\Organization;
+use App\Models\RoutingRule;
 use App\Models\Showroom;
 use App\Models\Site;
 use App\Models\User;
 use App\Models\VisitorSession;
+use App\Models\Widget;
 use App\Models\WidgetVersion;
 use App\Tenancy\TenantContext;
 use App\Widgets\WidgetConfiguration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
@@ -30,6 +39,36 @@ function widgetOwner(): array
     return [$owner, $site];
 }
 
+/** A publishable configuration; the company data of the standard consent is optional. */
+function widgetConfig(array $patch = []): array
+{
+    return array_replace_recursive(WidgetConfiguration::defaults(), ['consents' => ['personal' => ['company' => 'ООО «Автосалон»', 'address' => 'г. Москва, ул. Тестовая, 1']]], $patch);
+}
+
+function widgetRevision($test, int $id): int
+{
+    return (int) $test->getJson('/api/v1/widgets/'.$id)->json('data.revision');
+}
+
+/** Saves the draft and publishes it through the API, returning [widget, public base path]. */
+function widgetPublished($test, User $owner, Site $site, array $patch = []): array
+{
+    $widget = $test->actingAs($owner)->postJson('/api/v1/widgets/sites/'.$site->id)->assertOk()->json('data');
+    $test->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => widgetRevision($test, $widget['id']), 'configuration' => widgetConfig($patch)])->assertOk();
+    $test->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => widgetRevision($test, $widget['id'])])->assertOk();
+
+    return [$widget, '/widget/v1/channels/'.$widget['channel_public_id']];
+}
+
+function widgetVisitor($test, string $base, string $origin, array $extra = []): array
+{
+    $token = $test->postJson($base.'/sessions', [], ['Origin' => $origin])->assertCreated()->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $origin];
+    $test->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consent_version' => 'contact-v1', ...$extra], $headers);
+
+    return $headers;
+}
+
 it('publishes immutable snapshots and keeps draft changes off the public website', function () {
     [$owner, $site] = widgetOwner();
     $this->actingAs($owner);
@@ -37,15 +76,16 @@ it('publishes immutable snapshots and keeps draft changes off the public website
     $this->postJson('/api/v1/widgets/sites/'.$site->id)->assertOk()->assertJsonPath('data.id', $widget['id']);
     $public = '/widget/v1/channels/'.$widget['channel_public_id'];
     $this->getJson($public.'/configuration')->assertNotFound();
-    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 1])->assertOk()->assertJsonPath('data.published_version', 1);
-    $config = WidgetConfiguration::defaults();
-    $config['name'] = 'Новый черновик';
-    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 2, 'configuration' => $config])->assertOk()->assertJsonPath('data.revision', 3);
-    $this->getJson($public.'/configuration', ['Origin' => $site->origin])->assertOk()->assertHeader('Access-Control-Allow-Origin', $site->origin)->assertJsonPath('data.configuration.name', 'Помощник автосалона');
-    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 2])->assertStatus(409)->assertJsonPath('error.code', 'version_conflict');
-    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 2, 'configuration' => $config])->assertStatus(409);
-    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 3])->assertOk()->assertJsonCount(2, 'data.versions');
-    $this->getJson($public.'/configuration')->assertJsonPath('data.configuration.name', 'Новый черновик')->assertJsonMissingPath('data.configuration.consent_version');
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => widgetConfig()])->assertOk()->assertJsonPath('data.revision', 2);
+    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 2])->assertOk()->assertJsonPath('data.published_version', 1);
+    $revision = widgetRevision($this, $widget['id']);
+    $config = widgetConfig(['name' => 'Новый черновик']);
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => $revision, 'configuration' => $config])->assertOk()->assertJsonPath('data.revision', $revision + 1);
+    $this->getJson($public.'/configuration', ['Origin' => $site->origin])->assertOk()->assertHeader('Access-Control-Allow-Origin', $site->origin)->assertJsonPath('data.configuration.name', 'Чат для сайта');
+    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => $revision])->assertStatus(409)->assertJsonPath('error.code', 'version_conflict');
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => $revision, 'configuration' => $config])->assertStatus(409);
+    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => $revision + 1])->assertOk()->assertJsonCount(2, 'data.versions');
+    $this->getJson($public.'/configuration')->assertJsonPath('data.configuration.name', 'Новый черновик')->assertJsonMissingPath('data.configuration.notifications')->assertJsonMissingPath('data.configuration.operators');
     expect(WidgetVersion::withoutGlobalScopes()->count())->toBe(2);
 });
 
@@ -59,9 +99,19 @@ it('isolates widget management and public origins and prevents unsafe configurat
     $operator = User::factory()->create(['organization_id' => $owner->organization_id, 'role' => Role::Operator]);
     $this->actingAs($operator)->get('/settings/messenger')->assertForbidden();
     $this->getJson('/api/v1/widgets/'.$widget['id'])->assertForbidden();
-    $config = [...WidgetConfiguration::defaults(), 'color' => 'red;position:fixed', 'logo_url' => 'javascript:alert(1)', 'privacy_url' => 'http://insecure.example', 'width' => 10000];
-    $this->actingAs($owner)->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => $config])->assertUnprocessable()->assertJsonValidationErrors(['color', 'logo_url', 'privacy_url', 'width']);
-    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 1])->assertOk();
+    $config = widgetConfig([
+        'design' => ['color' => ['from' => 'red;position:fixed'], 'font' => ['family' => 'Comic Sans']],
+        'consents' => ['personal' => ['url' => 'http://insecure.example']],
+        'buttons' => ['items' => [Str::repeat('я', 32)]],
+        'captcha' => ['site_key' => '"><script>'],
+        'notifications' => ['log_emails' => ['not-an-email']],
+        'operators' => ['user_ids' => [$foreign->id]],
+        'department_ids' => [999999],
+    ]);
+    $this->actingAs($owner)->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => $config])->assertUnprocessable()
+        ->assertJsonValidationErrors(['design.color.from', 'design.font.family', 'consents.personal.url', 'buttons.items.0', 'captcha.site_key', 'notifications.log_emails.0', 'operators.user_ids.0', 'department_ids.0']);
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => widgetConfig()])->assertOk();
+    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 2])->assertOk();
     $url = '/widget/v1/channels/'.$widget['channel_public_id'];
     $this->getJson($url.'/configuration', ['Origin' => 'https://attacker.example'])->assertForbidden();
     $this->get($url.'/frame')->assertOk()->assertHeader('Content-Security-Policy', "frame-ancestors https://widget.example; object-src 'none'; base-uri 'none'")->assertHeader('Referrer-Policy', 'no-referrer');
@@ -74,11 +124,7 @@ it('validates department choices against the published tenant configuration befo
     $department = Department::create(['name' => 'Продажи']);
     $otherDepartment = Department::create(['name' => 'Сервис']);
     app(TenantContext::class)->clear();
-    $widget = $this->actingAs($owner)->postJson('/api/v1/widgets/sites/'.$site->id)->json('data');
-    $config = [...WidgetConfiguration::defaults(), 'department_ids' => [$department->id]];
-    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => $config])->assertOk();
-    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 2])->assertOk();
-    $base = '/widget/v1/channels/'.$widget['channel_public_id'];
+    [, $base] = widgetPublished($this, $owner, $site, ['department_ids' => [$department->id]]);
     $this->getJson($base.'/configuration')->assertJsonPath('data.configuration.departments.0.name', 'Продажи');
     $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
     $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
@@ -94,4 +140,199 @@ it('validates department choices against the published tenant configuration befo
     $snapshot = WidgetVersion::firstOrFail();
     expect(fn () => $snapshot->update(['configuration' => []]))->toThrow(LogicException::class);
     app(TenantContext::class)->clear();
+});
+
+it('upgrades legacy flat configurations and keeps defaults for missing groups', function () {
+    $config = WidgetConfiguration::normalize(['name' => 'Старый', 'color' => '#112233', 'greeting' => 'Привет!', 'buttons' => ['Цена', 'Тест-драйв'], 'privacy_url' => 'https://legacy.example/privacy']);
+    expect($config['design']['color'])->toBe(['mode' => 'solid', 'from' => '#112233', 'to' => '#112233'])
+        ->and($config['design']['texts']['greeting'])->toBe('Привет!')
+        ->and($config['buttons'])->toBe(['enabled' => true, 'items' => ['Цена', 'Тест-драйв']])
+        ->and($config['consents']['personal']['type'])->toBe('custom')
+        ->and($config['consents']['personal']['url'])->toBe('https://legacy.example/privacy')
+        ->and($config['rating']['scale'])->toBe(2)
+        ->and($config['auto_actions']['rules'])->toHaveCount(3)
+        ->and($config['contact_form']['fields'][1]['label'])->toBe('Ваш телефон');
+});
+
+it('never exposes the captcha secret and keeps it across saves', function () {
+    [$owner, $site] = widgetOwner();
+    $patch = ['captcha' => ['enabled' => true, 'site_key' => 'site-key_123', 'secret_key' => 'secret-key_456', 'threshold' => 0.7]];
+    $this->actingAs($owner);
+    $widget = $this->postJson('/api/v1/widgets/sites/'.$site->id)->json('data');
+    // Enabling captcha without any secret is refused.
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => widgetConfig(['captcha' => [...$patch['captcha'], 'secret_key' => '']])])->assertUnprocessable()->assertJsonValidationErrors(['captcha.secret_key']);
+    $saved = $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => widgetConfig($patch)])->assertOk();
+    $saved->assertJsonPath('data.draft.captcha.secret_set', true)->assertJsonMissingPath('data.draft.captcha.secret_enc')->assertJsonMissingPath('data.draft.captcha.secret_key');
+    expect($saved->getContent())->not->toContain('secret-key_456');
+    $stored = Widget::withoutGlobalScopes()->findOrFail($widget['id'])->draft['captcha']['secret_enc'];
+    expect($stored)->not->toContain('secret-key_456')->and(Crypt::decryptString($stored))->toBe('secret-key_456');
+    // A user cannot inject a prepared ciphertext.
+    $injected = widgetConfig(['captcha' => [...$patch['captcha'], 'secret_key' => '', 'secret_enc' => Crypt::encryptString('attacker')]]);
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 2, 'configuration' => $injected])->assertOk();
+    expect(Crypt::decryptString(Widget::withoutGlobalScopes()->findOrFail($widget['id'])->draft['captcha']['secret_enc']))->toBe('secret-key_456');
+    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 3])->assertOk();
+    $base = '/widget/v1/channels/'.$widget['channel_public_id'];
+    $public = $this->getJson($base.'/configuration');
+    $public->assertJsonPath('data.configuration.captcha', ['enabled' => true, 'site_key' => 'site-key_123']);
+    expect($public->getContent())->not->toContain('secret')->and($this->get($base.'/frame')->getContent())->not->toContain('secret-key_456');
+});
+
+it('requires a passing captcha score before the first contact is created', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site, ['captcha' => ['enabled' => true, 'site_key' => 'site-key', 'secret_key' => 'server-secret', 'threshold' => 0.6]]);
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consent_version' => 'contact-v1'];
+    Http::fake(['www.google.com/recaptcha/api/siteverify' => Http::sequence()
+        ->push(['success' => true, 'score' => 0.2, 'action' => 'identify'])
+        ->push(['success' => true, 'score' => 0.9, 'action' => 'other'])
+        ->push(['success' => true, 'score' => 0.9, 'action' => 'identify'])]);
+    $this->postJson($base.'/identify', $identity, $headers)->assertUnprocessable()->assertJsonValidationErrors(['captcha_token']);
+    $this->postJson($base.'/identify', [...$identity, 'captcha_token' => 'low'], $headers)->assertUnprocessable()->assertJsonValidationErrors(['captcha_token']);
+    $this->postJson($base.'/identify', [...$identity, 'captcha_token' => 'wrong-action'], $headers)->assertUnprocessable();
+    expect(Contact::withoutGlobalScopes()->count())->toBe(0);
+    $this->postJson($base.'/identify', [...$identity, 'captcha_token' => 'good'], $headers)->assertOk();
+    expect(Contact::withoutGlobalScopes()->count())->toBe(1);
+    Http::assertSent(fn ($request) => $request['secret'] === 'server-secret' && $request['response'] === 'good');
+});
+
+it('stores the optional email and the mailing consent according to the published contact form', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site, ['consents' => ['mailing' => ['enabled' => true, 'url' => 'https://dealer.example/mailing']]]);
+    // The email field is disabled in the defaults: the server rejects it.
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consent_version' => 'contact-v1'];
+    $this->postJson($base.'/identify', [...$identity, 'email' => 'ivan@example.com'], $headers)->assertUnprocessable()->assertJsonValidationErrors(['email']);
+    $email = ['key' => 'email', 'label' => 'Ваш e-mail', 'enabled' => true, 'required' => true];
+    $fields = WidgetConfiguration::defaults()['contact_form']['fields'];
+    $fields[2] = $email;
+    [, $base] = widgetPublished($this, $owner, $site, ['contact_form' => ['fields' => $fields], 'consents' => ['mailing' => ['enabled' => true, 'url' => 'https://dealer.example/mailing']]]);
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $this->postJson($base.'/identify', $identity, $headers)->assertUnprocessable()->assertJsonValidationErrors(['email']);
+    $this->postJson($base.'/identify', [...$identity, 'email' => 'Ivan@Example.com', 'marketing_consent' => true], $headers)->assertOk();
+    $contact = Contact::withoutGlobalScopes()->firstOrFail();
+    expect($contact->email)->toBe('ivan@example.com')->and(VisitorSession::withoutGlobalScopes()->whereNotNull('contact_id')->firstOrFail()->marketing_consent_at)->not->toBeNull();
+    // An identical retry is idempotent; a different email is locked out.
+    $this->postJson($base.'/identify', [...$identity, 'email' => 'ivan@example.com'], $headers)->assertOk();
+    $this->postJson($base.'/identify', [...$identity, 'email' => 'other@example.com'], $headers)->assertStatus(409)->assertJsonPath('error.code', 'identity_locked');
+});
+
+it('rates a conversation once according to the published scale and logic', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site, ['rating' => ['scale' => 5, 'after_messages' => 2]]);
+    $headers = widgetVisitor($this, $base, $site->origin);
+    $this->postJson($base.'/rating', ['score' => 5], $headers)->assertStatus(409)->assertJsonPath('error.code', 'conversation_required');
+    $this->postJson($base.'/messages', ['body' => 'Раз', 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated();
+    $this->postJson($base.'/rating', ['score' => 5], $headers)->assertStatus(409)->assertJsonPath('error.code', 'rating_not_available');
+    $this->postJson($base.'/messages', ['body' => 'Два', 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated();
+    $this->postJson($base.'/rating', ['score' => 6], $headers)->assertUnprocessable();
+    $this->postJson($base.'/rating', ['score' => 4, 'comment' => '  Спасибо  '], $headers)->assertCreated()->assertJsonPath('data.score', 4)->assertJsonPath('data.scale', 5);
+    $this->postJson($base.'/rating', ['score' => 4, 'comment' => 'Спасибо'], $headers)->assertOk();
+    $this->postJson($base.'/rating', ['score' => 1], $headers)->assertStatus(409)->assertJsonPath('error.code', 'rating_exists');
+    $this->getJson($base.'/conversations/current', $headers)->assertJsonPath('data.rating', 4);
+    expect(ConversationRating::withoutGlobalScopes()->count())->toBe(1)->and(ConversationRating::withoutGlobalScopes()->first()->comment)->toBe('Спасибо');
+    // Another visitor cannot rate somebody else's dialog: ratings are bound to the credential's own conversation.
+    $stranger = widgetVisitor($this, $base, $site->origin);
+    $this->postJson($base.'/rating', ['score' => 1], $stranger)->assertStatus(409)->assertJsonPath('error.code', 'conversation_required');
+});
+
+it('offers the rating only after the dialog is closed when the logic is resolved and refuses it when disabled', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site, ['rating' => ['logic' => 'resolved']]);
+    $headers = widgetVisitor($this, $base, $site->origin);
+    $this->postJson($base.'/messages', ['body' => 'Вопрос', 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated();
+    $this->postJson($base.'/rating', ['score' => 2], $headers)->assertStatus(409)->assertJsonPath('error.code', 'rating_not_available');
+    Conversation::withoutGlobalScopes()->update(['status' => 'closed']);
+    $this->postJson($base.'/rating', ['score' => 2], $headers)->assertCreated();
+
+    [$other, $otherSite] = widgetOwner();
+    [, $disabled] = widgetPublished($this, $other, $otherSite, ['rating' => ['enabled' => false]]);
+    $visitor = widgetVisitor($this, $disabled, $otherSite->origin);
+    $this->postJson($disabled.'/rating', ['score' => 2], $visitor)->assertStatus(409)->assertJsonPath('error.code', 'rating_disabled');
+});
+
+it('reports operator presence in the public configuration and serves the standard consent page', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site, ['consents' => ['personal' => ['company' => 'ООО <b>Салон</b>', 'address' => 'Москва']]]);
+    $this->getJson($base.'/configuration')->assertJsonPath('data.configuration.online', false);
+    $operator = User::factory()->create(['organization_id' => $owner->organization_id, 'role' => Role::Operator]);
+    app(TenantContext::class)->set($owner->organization_id);
+    $state = OperatorState::create(['user_id' => $operator->id, 'status' => 'available', 'heartbeat_at' => now(), 'capacity' => 2]);
+    app(TenantContext::class)->clear();
+    $response = $this->getJson($base.'/configuration')->assertJsonPath('data.configuration.online', true);
+    expect($response->json('data.configuration.consent_url'))->toEndWith($base.'/consent');
+    app(TenantContext::class)->set($owner->organization_id);
+    $state->update(['heartbeat_at' => now()->subSeconds(120)]);
+    app(TenantContext::class)->clear();
+    $this->getJson($base.'/configuration')->assertJsonPath('data.configuration.online', false);
+    $page = $this->get($base.'/consent')->assertOk()->assertHeader('Content-Security-Policy');
+    expect($page->getContent())->toContain('ООО &lt;b&gt;Салон&lt;/b&gt;')->not->toContain('<b>Салон</b>');
+});
+
+it('restricts automatic routing to the operators selected in the published channel settings', function () {
+    Queue::fake();
+    [$owner, $site] = widgetOwner();
+    $operators = User::factory()->count(2)->create(['organization_id' => $owner->organization_id, 'role' => Role::Operator]);
+    app(TenantContext::class)->set($owner->organization_id);
+    foreach ($operators as $operator) {
+        OperatorState::create(['user_id' => $operator->id, 'status' => 'available', 'heartbeat_at' => now(), 'capacity' => 5]);
+    }
+    app(TenantContext::class)->clear();
+    [$widget, $base] = widgetPublished($this, $owner, $site, ['operators' => ['user_ids' => [$operators[1]->id]]]);
+    app(TenantContext::class)->set($owner->organization_id);
+    RoutingRule::create(['channel_id' => Channel::where('public_id', $widget['channel_public_id'])->firstOrFail()->id, 'scope_key' => 'global', 'strategy' => 'round_robin', 'operator_ids' => [$operators[0]->id, $operators[1]->id]]);
+    app(TenantContext::class)->clear();
+    foreach (range(1, 3) as $i) {
+        $headers = widgetVisitor($this, $base, $site->origin);
+        $this->postJson($base.'/messages', ['body' => 'Вопрос '.$i, 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated();
+    }
+    expect(Conversation::withoutGlobalScopes()->pluck('assigned_user_id')->unique()->all())->toBe([$operators[1]->id]);
+});
+
+it('sends offline message and dialog log emails only to the configured recipients', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site, ['notifications' => ['offline_emails' => ['Sales@Dealer.example'], 'log_emails' => ['log@dealer.example'], 'send_logs' => true]]);
+    $transport = fn () => Mail::mailer()->getSymfonyTransport();
+    $headers = widgetVisitor($this, $base, $site->origin);
+    $this->postJson($base.'/messages', ['body' => 'Есть ли в наличии?', 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated();
+    $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+    $messages = $transport()->messages();
+    expect($messages)->toHaveCount(1)
+        ->and($messages[0]->getOriginalMessage()->getTo()[0]->getAddress())->toBe('sales@dealer.example')
+        ->and($messages[0]->getOriginalMessage()->getSubject())->toContain('офлайн')
+        ->and($messages[0]->getOriginalMessage()->getHtmlBody())->toContain('Иван')->toContain('Есть ли в наличии?');
+    // The log is sent only when the dialog is closed.
+    (new SendChannelNotification($conversation->organization_id, $conversation->id, 'log'))->handle();
+    expect($transport()->messages())->toHaveCount(1);
+    Conversation::withoutGlobalScopes()->whereKey($conversation->id)->update(['status' => 'closed']);
+    (new SendChannelNotification($conversation->organization_id, $conversation->id, 'log'))->handle();
+    $messages = $transport()->messages();
+    expect($messages)->toHaveCount(2)->and($messages[1]->getOriginalMessage()->getTo()[0]->getAddress())->toBe('log@dealer.example')
+        ->and($messages[1]->getOriginalMessage()->getSubject())->toContain('Журнал диалога')
+        ->and(app(TenantContext::class)->id())->toBeNull();
+});
+
+it('accepts the extended pattern and icon catalog and rejects unknown design assets', function () {
+    [$owner, $site] = widgetOwner();
+    $this->actingAs($owner);
+    $widget = $this->postJson('/api/v1/widgets/sites/'.$site->id)->assertOk()->json('data');
+    $revision = $widget['revision'];
+    expect(WidgetConfiguration::ICONS)->toHaveCount(10);
+    $good = widgetConfig(['design' => ['pattern' => 'p20', 'icon' => 'heart', 'mobile' => ['use_desktop_color' => false, 'color' => '#E5484D']]]);
+    $saved = $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => $revision, 'configuration' => $good])->assertOk()->json('data');
+    expect($saved['draft']['design']['icon'])->toBe('heart')->and($saved['draft']['design']['pattern'])->toBe('p20')
+        ->and($saved['draft']['design']['mobile']['color'])->toBe('#e5484d')->and($saved['draft']['design']['mobile']['use_desktop_color'])->toBeFalse();
+    foreach ([['pattern' => 'p21'], ['icon' => '<svg onload=alert(1)>'], ['mobile' => ['color' => 'red']]] as $bad) {
+        $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => $saved['revision'], 'configuration' => widgetConfig(['design' => $bad])])->assertUnprocessable();
+    }
+});
+
+it('publishes with defaults and names the organization in the standard consent when no company is entered', function () {
+    [$owner, $site] = widgetOwner();
+    $widget = $this->actingAs($owner)->postJson('/api/v1/widgets/sites/'.$site->id)->assertOk()->json('data');
+    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 1])->assertOk()->assertJsonPath('data.published_version', 1);
+    $page = $this->get('/widget/v1/channels/'.$widget['channel_public_id'].'/consent')->assertOk();
+    expect($page->getContent())->toContain(e(Organization::findOrFail($owner->organization_id)->name))->not->toContain('адрес:');
 });
