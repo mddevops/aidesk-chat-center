@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Channel;
 use App\Models\Department;
 use App\Models\Site;
+use App\Models\User;
 use App\Models\Widget;
 use App\Models\WidgetVersion;
 use App\Widgets\WidgetConfiguration;
@@ -26,7 +27,7 @@ class WidgetController extends Controller
     {
         $this->authorizeManagement($request);
 
-        return Inertia::render('Widgets/Index', ['sites' => Site::orderBy('name')->get(['id', 'name', 'origin']), 'widgets' => Widget::get(), 'departments' => Department::orderBy('name')->get(['id', 'name']), 'defaults' => WidgetConfiguration::defaults()]);
+        return Inertia::render('Widgets/Index', ['sites' => Site::orderBy('name')->get(['id', 'name', 'origin']), 'widgets' => Widget::get(), 'departments' => Department::orderBy('name')->get(['id', 'name']), 'defaults' => WidgetConfiguration::forEditor(WidgetConfiguration::defaults()), 'operators' => User::where('organization_id', $request->user()->organization_id)->where('is_active', true)->whereIn('role', ['owner', 'admin', 'supervisor', 'operator'])->orderBy('name')->get(['id', 'name', 'role'])->map(fn ($user) => ['id' => $user->id, 'name' => $user->name, 'role' => $user->role->label()])->values()]);
     }
 
     public function create(Request $request, Site $site)
@@ -36,7 +37,7 @@ class WidgetController extends Controller
             Site::whereKey($site->id)->lockForUpdate()->firstOrFail();
             $channel = Channel::firstOrCreate(['site_id' => $site->id, 'kind' => 'website'], ['name' => $site->name]);
 
-            return Widget::firstOrCreate(['site_id' => $site->id], ['channel_id' => $channel->id, 'draft' => WidgetConfiguration::defaults()]);
+            return Widget::firstOrCreate(['site_id' => $site->id], ['channel_id' => $channel->id, 'draft' => WidgetConfiguration::normalize(WidgetConfiguration::defaults())]);
         }, 3);
 
         return response()->json(['data' => $this->data($widget->fresh())]);
@@ -51,17 +52,19 @@ class WidgetController extends Controller
 
     private function data(Widget $widget): array
     {
-        return [...$widget->toArray(), 'channel_public_id' => Channel::findOrFail($widget->channel_id)->public_id, 'versions' => WidgetVersion::where('widget_id', $widget->id)->orderByDesc('version')->limit(100)->get(['version', 'configuration', 'created_at'])];
+        $versions = WidgetVersion::where('widget_id', $widget->id)->orderByDesc('version')->limit(100)->get(['version', 'configuration', 'created_at'])->map(fn ($version) => ['version' => $version->version, 'configuration' => WidgetConfiguration::forEditor($version->configuration), 'created_at' => $version->created_at]);
+
+        return [...$widget->toArray(), 'draft' => WidgetConfiguration::forEditor($widget->draft), 'channel_public_id' => Channel::findOrFail($widget->channel_id)->public_id, 'versions' => $versions];
     }
 
     public function save(Request $request, Widget $widget)
     {
         Gate::authorize('update', $widget);
         $request->validate(['revision' => ['required', 'integer', 'min:1'], 'configuration' => ['required', 'array']]);
-        $configuration = WidgetConfiguration::validate($request->input('configuration'));
-        DB::transaction(function () use ($widget, $request, $configuration) {
+        DB::transaction(function () use ($widget, $request) {
             $locked = Widget::whereKey($widget->id)->lockForUpdate()->firstOrFail();
             $this->checkRevision($locked, $request);
+            $configuration = WidgetConfiguration::validate($request->input('configuration'), $locked->draft);
             $locked->update(['draft' => $configuration, 'revision' => $locked->revision + 1]);
         }, 3);
 
@@ -75,7 +78,7 @@ class WidgetController extends Controller
         DB::transaction(function () use ($widget, $request) {
             $locked = Widget::whereKey($widget->id)->lockForUpdate()->firstOrFail();
             $this->checkRevision($locked, $request);
-            $configuration = WidgetConfiguration::validate($locked->draft);
+            $configuration = WidgetConfiguration::validate(WidgetConfiguration::forEditor($locked->draft), $locked->draft, true);
             $version = ($locked->published_version ?? 0) + 1;
             WidgetVersion::create(['widget_id' => $locked->id, 'published_by' => $request->user()->id, 'version' => $version, 'configuration' => $configuration]);
             $locked->update(['published_version' => $version, 'revision' => $locked->revision + 1]);

@@ -9,5 +9,5 @@ class Contact extends Model
 {
     use BelongsToOrganization;
 
-    protected $fillable = ['name', 'phone'];
+    protected $fillable = ['name', 'phone', 'email'];
 }

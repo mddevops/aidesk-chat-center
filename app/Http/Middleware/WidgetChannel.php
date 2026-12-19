@@ -24,13 +24,13 @@ class WidgetChannel
             $app = parse_url(config('app.url'));
             $appOrigin = ($app['scheme'] ?? 'http').'://'.($app['host'] ?? 'localhost').(isset($app['port']) ? ':'.$app['port'] : '');
             $allowed = [$site->origin];
-            if (! $request->isMethod('POST') || ! $request->is('*/sessions')) {
+            if (! $request->isMethod('POST') || ! $request->is('*/sessions', '*/visits')) {
                 $allowed[] = $appOrigin;
             }
             if ($origin !== null && ! in_array($origin, $allowed, true)) {
                 throw new ChatException('origin_forbidden', 'Сайт не разрешён для этого канала.', 403);
             }
-            if ($request->isMethod('POST') && $request->is('*/sessions') && $origin !== $site->origin) {
+            if ($request->isMethod('POST') && $request->is('*/sessions', '*/visits') && $origin !== $site->origin) {
                 throw new ChatException('origin_required', 'Для создания сессии требуется разрешённый Origin.', 403);
             }
             $request->attributes->set('widget_channel', $channel);

@@ -7,5 +7,5 @@
     "baseUrl": ".", "paths": {"@/*": ["resources/js/*"]},
     "types": ["vite/client", "node"]
   },
-  "include": ["resources/js/**/*.ts", "resources/js/**/*.tsx", "vite.config.ts", "playwright.config.ts", "tests/e2e/**/*.ts"]
+  "include": ["resources/js/**/*.ts", "resources/js/**/*.tsx", "vite.config.ts", "vite.sdk.config.ts", "playwright.config.ts", "tests/e2e/**/*.ts"]
 }

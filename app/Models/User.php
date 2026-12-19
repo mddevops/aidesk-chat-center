@@ -47,6 +47,31 @@ class User extends Authenticatable
         return $this->is_active && $this->organization_id !== null && in_array($permission, $this->role->permissions(), true);
     }
 
+    /** Preset photos shipped with the app: public/images/avatars/people/{id}.jpg. */
+    public const PRESET_DIRECTORY = 'images/avatars/people';
+
+    /** @return list<string> */
+    public static function presetAvatars(): array
+    {
+        $files = glob(public_path(self::PRESET_DIRECTORY.'/*.jpg')) ?: [];
+        sort($files);
+
+        return array_map(fn (string $file) => pathinfo($file, PATHINFO_FILENAME), $files);
+    }
+
+    /** Photo URL: own upload first, then a preset photo; null means the interface shows initials. */
+    public function avatarUrl(): ?string
+    {
+        if ($this->avatar_path) {
+            return route('avatars.show', ['user' => $this->id, 'v' => substr(md5($this->avatar_path), 0, 10)], false);
+        }
+        if ($this->avatar_seed && preg_match('/^photo:([a-z0-9_-]+)$/i', $this->avatar_seed, $match) && is_file(public_path(self::PRESET_DIRECTORY.'/'.$match[1].'.jpg'))) {
+            return '/'.self::PRESET_DIRECTORY.'/'.$match[1].'.jpg';
+        }
+
+        return null;
+    }
+
     protected function casts(): array
     {
         return [

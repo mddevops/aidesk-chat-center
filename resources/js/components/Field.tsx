@@ -1,11 +1,73 @@
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
-export const inputClass = 'mt-1 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary';
-export function Field({label, error, ...props}: InputHTMLAttributes<HTMLInputElement> & {label: string; error?: string}) {
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+
+export function Field({ label, error, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string }) {
     const id = useId();
-    return <label htmlFor={id} className="block text-sm font-medium">{label}<input id={id} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} className={inputClass} {...props} />{error && <span id={`${id}-error`} className="mt-1 block text-xs text-red-600 dark:text-red-400">{error}</span>}</label>;
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id}>{label}</Label>
+            <Input id={id} aria-invalid={!!error || undefined} aria-describedby={error ? `${id}-error` : undefined} {...props} />
+            {error && <p id={`${id}-error`} className="text-xs text-destructive">{error}</p>}
+        </div>
+    );
 }
-export function FormErrors({errors}: {errors: Record<string, string | undefined>}) {
+
+const EMPTY = '__empty__';
+export type ChoiceOption = { value: string; label: ReactNode; disabled?: boolean };
+
+/** shadcn Select with plain string values. An option with an empty value is allowed (Radix itself forbids it). */
+export function Choice({ value, onValueChange, options, placeholder, disabled, required, id, ariaLabel, className, size }: {
+    value: string; onValueChange: (value: string) => void; options: ChoiceOption[]; placeholder?: string; disabled?: boolean; required?: boolean;
+    id?: string; ariaLabel?: string; className?: string; size?: 'sm' | 'default';
+}) {
+    const hasEmpty = options.some((option) => option.value === '');
+    const encode = (item: string) => (item === '' && hasEmpty ? EMPTY : item);
+    return (
+        <Select value={encode(value)} onValueChange={(next) => onValueChange(next === EMPTY ? '' : next)} disabled={disabled} required={required}>
+            <SelectTrigger id={id} aria-label={ariaLabel} size={size} className={cn('w-full', className)}>
+                <SelectValue placeholder={placeholder} />
+            </SelectTrigger>
+            <SelectContent>
+                {options.map((option) => <SelectItem key={option.value} value={encode(option.value)} disabled={option.disabled}>{option.label}</SelectItem>)}
+            </SelectContent>
+        </Select>
+    );
+}
+
+export function SelectField({ label, className, ...props }: Omit<Parameters<typeof Choice>[0], 'id' | 'ariaLabel'> & { label: string }) {
+    const id = useId();
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id}>{label}</Label>
+            <Choice id={id} className={className} {...props} />
+        </div>
+    );
+}
+export function FormErrors({ errors }: { errors: Record<string, string | undefined> }) {
     const messages = Object.values(errors).filter(Boolean);
-    return messages.length ? <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">{messages.map((m, i) => <p key={i}>{m}</p>)}</div> : null;
+    if (!messages.length) return null;
+    return (
+        <Alert variant="destructive">
+            <AlertDescription>{messages.map((message, index) => <p key={index}>{message}</p>)}</AlertDescription>
+        </Alert>
+    );
 }
-export function Panel({title, children}: {title: string; children: ReactNode}) { return <section className="rounded-2xl border border-border bg-card p-5 sm:p-6"><h2 className="mb-5 text-lg font-semibold">{title}</h2>{children}</section>; }
+
+export function Panel({ title, children }: { title: string; children: ReactNode }) {
+    const id = useId();
+    return (
+        <section aria-labelledby={id} className="min-w-0">
+            <Card>
+                <CardHeader>
+                    <h2 id={id} className="leading-none font-semibold">{title}</h2>
+                </CardHeader>
+                <CardContent className="space-y-5">{children}</CardContent>
+            </Card>
+        </section>
+    );
+}

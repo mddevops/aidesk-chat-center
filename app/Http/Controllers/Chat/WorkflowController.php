@@ -28,7 +28,7 @@ class WorkflowController extends Controller
         Gate::authorize($operation, $conversation);
         $changed = $action->handle($conversation, $request->user(), $operation, $request->validate($rules));
 
-        return response()->json(['data' => ConversationPayload::make($changed->load(['contact', 'channel', 'assignedUser', 'department', 'latestMessage']), $request->user())]);
+        return response()->json(['data' => ConversationPayload::make($changed->load(['contact', 'channel', 'assignedUser', 'department', 'latestMessage', 'rating', 'visitorSession.visitor']), $request->user(), true)]);
     }
 
     public function activities(Conversation $conversation)

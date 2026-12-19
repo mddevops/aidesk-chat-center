@@ -1,28 +1,79 @@
-import { useEffect, useState } from 'react';
-import { Building2, CheckCheck, Clock3, Phone, Search, UserRound, X } from 'lucide-react';
-import { api, ApiError } from '@/lib/api';
-import { Button } from '@/components/ui/button';
-import { inputClass } from '@/components/Field';
-import { type Activity, type Conversation, type Entry, type Operator, initials, statuses } from './types';
+import {useState, type ReactNode} from 'react';
+import {Check, Copy, ExternalLink, Mail, Monitor, Phone, Search, Smartphone, Tablet, X} from 'lucide-react';
+import {Accordion, AccordionContent, AccordionItem, AccordionTrigger} from '@/components/ui/accordion';
+import {Badge} from '@/components/ui/badge';
+import {Button} from '@/components/ui/button';
+import {ScrollArea} from '@/components/ui/scroll-area';
+import {SourceChip} from '@/components/visitors/source';
+import {channelMeta, ContactAvatar} from './channel';
+import {type Conversation, type Visit, statuses} from './types';
 
-export function ClientCard({conversation, operators, departments, onChanged, onConflict, onSearch, onClose}: {conversation:Conversation; operators:Operator[]; departments:Entry[]; onChanged:(conversation:Conversation)=>void; onConflict:()=>void; onSearch:(phone:string)=>void; onClose:()=>void}) {
-    const [operator, setOperator] = useState('');
-    const [department, setDepartment] = useState('');
-    const [reason, setReason] = useState('');
-    const [activities, setActivities] = useState<Activity[]>([]);
-    const [error, setError] = useState('');
-    const [busy, setBusy] = useState(false);
-    const [historyOpen, setHistoryOpen] = useState(false);
-    useEffect(()=>{setOperator(conversation.assigned_user_id ? String(conversation.assigned_user_id) : ''); setDepartment(conversation.department_id ? String(conversation.department_id) : '');},[conversation.id, conversation.assigned_user_id, conversation.department_id]);
-    useEffect(()=>{if(historyOpen) void api<{data:Activity[]}>(`/api/v1/conversations/${conversation.id}/activities`).then(result=>setActivities(result.data)).catch(error=>setError(error.message));},[conversation.id, conversation.version, historyOpen]);
-    async function change(operation:string, data:Record<string,unknown> = {}) {
-        setBusy(true); setError('');
-        try {const result = await api<{data:Conversation}>(`/api/v1/conversations/${conversation.id}/${operation}`, {method:'POST',body:{version:conversation.version, reason:reason.trim()||null, ...data}}); setReason(''); onChanged(result.data);}
-        catch(error) {setError((error as Error).message); if(error instanceof ApiError && error.status===409) onConflict();}
-        finally {setBusy(false);}
-    }
-    const candidates = operators.filter(user=>!department || user.department_id===Number(department) || ['owner','admin','supervisor'].includes(user.role));
-    return <aside className="h-full overflow-y-auto bg-card p-5" aria-label="Карточка клиента"><div className="mb-6 flex items-center justify-between"><h2 className="text-sm font-semibold">Карточка клиента</h2><Button variant="ghost" size="icon" aria-label="Закрыть карточку клиента" className="xl:hidden" onClick={onClose}><X size={18}/></Button></div><div className="text-center"><div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-primary/10 text-xl font-semibold text-primary">{initials(conversation.contact.name)}</div><h3 className="mt-3 break-words font-semibold">{conversation.contact.name}</h3><p className="mt-1 text-xs text-muted-foreground">Клиент · контакт #{conversation.contact.id}</p></div><dl className="mt-6 space-y-5 text-sm"><div><dt className="mb-1 flex items-center gap-2 text-xs text-muted-foreground"><Phone size={13}/>Телефон</dt><dd><a href={`tel:${conversation.contact.phone}`} className="font-medium hover:text-primary">{conversation.contact.phone}</a></dd></div><div><dt className="mb-1 flex items-center gap-2 text-xs text-muted-foreground"><Building2 size={13}/>Канал обращения</dt><dd>{conversation.channel.name}</dd></div><div><dt className="mb-1 flex items-center gap-2 text-xs text-muted-foreground"><UserRound size={13}/>Ответственный</dt><dd>{conversation.assigned_user?.name || 'Не назначен'}</dd></div><div><dt className="mb-1 text-xs text-muted-foreground">Отдел</dt><dd>{conversation.department?.name || 'Общая очередь'}</dd></div><div><dt className="mb-1 text-xs text-muted-foreground">Состояние</dt><dd>{statuses[conversation.status]}</dd></div></dl><Button variant="outline" className="mt-5 w-full" onClick={()=>onSearch(conversation.contact.phone)}><Search size={14}/>История обращений</Button>
-        <div className="mt-6 space-y-3 border-t border-border pt-5">{conversation.permissions.accept && <Button disabled={busy} className="w-full" onClick={()=>void change('accept')}><CheckCheck size={16}/>Принять диалог</Button>}{conversation.permissions.assign && conversation.status!=='closed' && <form className="space-y-3" onSubmit={e=>{e.preventDefault();void change('assign', {assigned_user_id:operator ? Number(operator) : null, department_id:department ? Number(department):null});}}><label className="block text-xs text-muted-foreground">Отдел назначения<select className={inputClass} value={department} onChange={e=>{setDepartment(e.target.value); setOperator('');}}><option value="">Общая очередь</option>{departments.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label><label className="block text-xs text-muted-foreground">Назначить оператора<select className={inputClass} value={operator} onChange={e=>setOperator(e.target.value)}><option value="">Без оператора</option>{candidates.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label><Button variant="outline" disabled={busy} className="w-full">Передать диалог</Button></form>}{conversation.permissions.transition && <><label className="block text-xs text-muted-foreground">Причина изменения<input className={inputClass} maxLength={500} placeholder="Необязательно" value={reason} onChange={e=>setReason(e.target.value)}/></label>{conversation.status!=='closed' ? <Button disabled={busy} variant="outline" className="w-full" onClick={()=>void change('transition',{status:'closed'})}>Завершить диалог</Button> : <Button disabled={busy} variant="outline" className="w-full" onClick={()=>void change('transition',{status:'pending'})}>Вернуть в очередь</Button>}{conversation.status==='open' && <Button disabled={busy} variant="ghost" className="w-full" onClick={()=>void change('transition',{status:'pending'})}>Снять назначение</Button>}</>}{error && <p role="alert" className="text-xs leading-5 text-red-600 dark:text-red-400">{error}</p>}</div>
-        <details className="mt-6 border-t border-border pt-4" open={historyOpen} onToggle={e=>setHistoryOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium"><Clock3 size={14} className="mr-2 inline"/>История изменений</summary><div className="mt-4 space-y-4">{!activities.length && <p className="text-xs text-muted-foreground">Изменений пока нет.</p>}{activities.map(row=><div key={row.id} className="border-l-2 border-primary/20 pl-3 text-xs"><p className="font-medium">{row.actor.name}</p><p className="mt-1 text-muted-foreground">{row.type==='route' ? 'Автоматическое распределение' : row.type==='accept' ? 'Принятие диалога' : row.type==='assign' ? 'Передача диалога' : `Статус: ${statuses[row.changes.after.status as keyof typeof statuses] || row.changes.after.status}`}</p>{row.reason && <p className="mt-1 break-words">{row.reason}</p>}<time className="mt-1 block text-[10px] text-muted-foreground">{new Date(row.created_at).toLocaleString('ru')}</time></div>)}</div></details></aside>;
+const full = new Intl.DateTimeFormat('ru', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'});
+
+function Row({label, children}: {label: string; children: ReactNode}) {
+    return <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-2 py-1.5 text-sm"><dt className="text-muted-foreground text-xs">{label}</dt><dd className="min-w-0 break-words">{children}</dd></div>;
+}
+
+const safeLink = (value: string | null) => value && /^https?:\/\//i.test(value) ? value : null;
+const hostPath = (value: string) => {try {const url = new URL(value); return url.host + (url.pathname === '/' ? '' : url.pathname);} catch {return value;}};
+const UTM_LABELS: Record<string, string> = {source: 'источник', medium: 'канал', campaign: 'кампания', term: 'запрос', content: 'объявление'};
+const DEVICES = {desktop: {label: 'Компьютер', icon: Monitor}, mobile: {label: 'Телефон', icon: Smartphone}, tablet: {label: 'Планшет', icon: Tablet}};
+
+function VisitInfo({visit}: {visit: Visit}) {
+    const landing = safeLink(visit.landing_url), referrer = safeLink(visit.referrer);
+    const device = visit.device ? DEVICES[visit.device] : null;
+    return <dl>
+        {visit.landing_url && <Row label="Страница">{landing ? <a href={landing} target="_blank" rel="noopener noreferrer" className="hover:text-primary inline-flex max-w-full items-center gap-1 underline-offset-2 hover:underline"><span className="truncate">{hostPath(landing)}</span><ExternalLink className="size-3 shrink-0"/></a> : visit.landing_url}</Row>}
+        <Row label="Источник"><span className="flex items-start gap-2"><SourceChip source={visit.source} className="mt-0.5"/><span>{visit.source.text}</span></span></Row>
+        {referrer && <Row label="Переход с"><a href={referrer} target="_blank" rel="noopener noreferrer" className="hover:text-primary underline-offset-2 hover:underline">{hostPath(referrer)}</a></Row>}
+        {(visit.geo?.city || visit.geo?.country) && <Row label="Откуда">{[visit.geo.city, visit.geo.country].filter(Boolean).join(', ')}</Row>}
+        {visit.ip && <Row label="IP-адрес"><span className="font-mono text-xs">{visit.ip}</span></Row>}
+        {visit.visits_count !== undefined && <Row label="Визиты">{visit.visits_count === 1 ? 'Первый визит' : `${visit.visits_count}-й визит`}{visit.pages_in_visit ? ` · страниц: ${visit.pages_in_visit}` : ''}</Row>}
+        {visit.current_url && safeLink(visit.current_url) && <Row label="Сейчас на"><a href={safeLink(visit.current_url)!} target="_blank" rel="noopener noreferrer" className="hover:text-primary inline-flex max-w-full items-center gap-1.5 underline-offset-2 hover:underline">{visit.online !== undefined && <span aria-label={visit.online ? 'Онлайн' : 'Не в сети'} className={`size-2 shrink-0 rounded-full ${visit.online ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`}/>}<span className="truncate">{visit.current_title || hostPath(visit.current_url)}</span></a></Row>}
+        {visit.utm && <Row label="Метки"><span className="flex flex-wrap gap-1">{Object.entries(visit.utm).map(([key, value]) => <Badge key={key} variant="secondary" className="font-normal" title={UTM_LABELS[key] ?? key}>{value}</Badge>)}</span></Row>}
+        {(visit.browser || visit.os) && <Row label="Браузер">{[visit.browser, visit.os].filter(Boolean).join(' · ')}</Row>}
+        {device && <Row label="Устройство"><span className="inline-flex items-center gap-1.5"><device.icon className="text-muted-foreground size-3.5"/>{device.label}</span></Row>}
+        {visit.started_at && <Row label="Первый заход">{full.format(new Date(visit.started_at))}</Row>}
+    </dl>;
+}
+
+/** Read-only client panel. Commands live in the conversation header; the history of changes lives in the thread. */
+export function ClientCard({conversation, onSearch, onClose}: {conversation: Conversation; onSearch: (phone: string) => void; onClose: () => void}) {
+    const [copied, setCopied] = useState(false);
+    const {contact, channel, visit} = conversation;
+    const copy = async () => {try {await navigator.clipboard.writeText(contact.phone); setCopied(true); window.setTimeout(() => setCopied(false), 1500);} catch { /* Clipboard is unavailable in insecure contexts. */}};
+    return <aside className="bg-card h-full" aria-label="Карточка клиента">
+        <ScrollArea className="h-full" viewportClassName="px-5 py-5">
+            <div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-semibold">Информация</h2><Button variant="ghost" size="icon" aria-label="Закрыть карточку клиента" className="-mr-2 size-8 xl:hidden" onClick={onClose}><X/></Button></div>
+            <div className="flex flex-col items-center text-center">
+                <ContactAvatar name={contact.name} seed={conversation.avatar_seed} kind={channel.kind} size="lg"/>
+                <h3 className="mt-3 text-base font-semibold break-words">{contact.name}</h3>
+                <p className="text-muted-foreground mt-0.5 text-xs">{channelMeta(channel.kind).label} · контакт №{contact.id}</p>
+                <div className="mt-4 flex w-full gap-2">
+                    <Button asChild variant="outline" size="sm" className="min-w-0 flex-1"><a href={`tel:${contact.phone}`} aria-label={`Позвонить ${contact.phone}`}><Phone/><span className="truncate">{contact.phone}</span></a></Button>
+                    <Button variant="outline" size="icon" className="size-8 shrink-0" aria-label={copied ? 'Телефон скопирован' : 'Скопировать телефон'} onClick={() => void copy()}>{copied ? <Check className="text-emerald-600"/> : <Copy/>}</Button>
+                </div>
+            </div>
+            <Accordion type="multiple" defaultValue={['contact', 'dialog', 'visit']} className="mt-4">
+                <AccordionItem value="contact"><AccordionTrigger>Контакт</AccordionTrigger><AccordionContent>
+                    <dl>
+                        <Row label="Телефон"><a href={`tel:${contact.phone}`} className="hover:text-primary">{contact.phone}</a></Row>
+                        {contact.email && <Row label="E-mail"><a href={`mailto:${contact.email}`} className="hover:text-primary inline-flex items-center gap-1 break-all"><Mail className="text-muted-foreground size-3.5 shrink-0"/>{contact.email}</a></Row>}
+                        {conversation.rating && <Row label="Оценка">{conversation.rating.score} из {conversation.rating.scale}{conversation.rating.comment && <span className="text-muted-foreground mt-1 block text-xs">{conversation.rating.comment}</span>}</Row>}
+                    </dl>
+                    <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => onSearch(contact.phone)}><Search/>История обращений</Button>
+                </AccordionContent></AccordionItem>
+                <AccordionItem value="dialog"><AccordionTrigger>Диалог</AccordionTrigger><AccordionContent>
+                    <dl>
+                        <Row label="Канал">{channel.name}</Row>
+                        <Row label="Статус">{statuses[conversation.status]}</Row>
+                        <Row label="Ответственный">{conversation.assigned_user?.name || <span className="text-muted-foreground">Не назначен</span>}</Row>
+                        <Row label="Отдел">{conversation.department?.name || <span className="text-muted-foreground">Общая очередь</span>}</Row>
+                        {conversation.created_at && <Row label="Начат">{full.format(new Date(conversation.created_at))}</Row>}
+                    </dl>
+                </AccordionContent></AccordionItem>
+                {visit && <AccordionItem value="visit"><AccordionTrigger>Контекст визита</AccordionTrigger><AccordionContent><VisitInfo visit={visit}/></AccordionContent></AccordionItem>}
+            </Accordion>
+        </ScrollArea>
+    </aside>;
 }

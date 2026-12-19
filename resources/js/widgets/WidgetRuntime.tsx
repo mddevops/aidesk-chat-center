@@ -1,144 +1,358 @@
-import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode} from 'react';
+import {ArrowUp, Frown, Meh, Smile, Star, ThumbsDown, ThumbsUp} from 'lucide-react';
 import {visitorEcho} from './realtime';
+import {EMOJI} from './emoji';
+import {isDark, rootVars, STATIC_CSS} from './theme';
 import type {WidgetConfig} from './types';
 
-type Message = {delivery_status:string;created_at:string;id:number;sequence:number;body:string;sender_type:string;operator_name:string|null;attachments:{id:number;name:string}[]};
-type Pending = {client_message_id:string;body:string;attachment_ids:number[]};
-export function WidgetRuntime({configuration:c, channel='', parentOrigin='', preview=false}: {configuration:WidgetConfig;channel?:string;parentOrigin?:string;preview?:boolean}) {
-    const [credential, setCredential] = useState<string|null>(null);
-    const token = useRef<string|null>(null);
+type Message = {delivery_status: string; created_at: string; id: number; sequence: number; body: string; sender_type: string; operator_name: string | null; attachments: {id: number; name: string}[]};
+type Pending = {client_message_id: string; body: string; attachment_ids: number[]};
+export type PreviewView = 'chat' | 'buttons' | 'rating' | 'contact' | 'consent' | 'offline';
+type Waiter = {resolve: (value: string) => void; reject: () => void};
+declare global {
+    interface Window {grecaptcha?: {ready: (callback: () => void) => void; execute: (key: string, options: {action: string}) => Promise<string>}}
+}
+
+/** Strict visitor phone mask: +7 (___) ___-__-__. */
+const PHONE_MASK = '+7 (___) ___-__-__';
+const PHONE_PATTERN = '\\+7 \\(\\d{3}\\) \\d{3}-\\d{2}-\\d{2}';
+function maskPhone(raw: string, previous: string): string {
+    const all = raw.replace(/\D/g, '');
+    if (!all) return '';
+    let digits = all;
+    if (digits[0] === '7' || digits[0] === '8') digits = digits.slice(1);
+    digits = digits.slice(0, 10);
+    if (!digits && previous && raw.length < previous.length) return '';
+    let out = '+7 (' + digits.slice(0, 3);
+    if (digits.length > 3) out += ') ' + digits.slice(3, 6);
+    if (digits.length > 6) out += '-' + digits.slice(6, 8);
+    if (digits.length > 8) out += '-' + digits.slice(8, 10);
+    return out;
+}
+const initial = (name: string) => (name.trim()[0] ?? 'О').toUpperCase();
+function beep() {
+    try {
+        const context = new AudioContext(), oscillator = context.createOscillator(), gain = context.createGain();
+        oscillator.frequency.value = 880; gain.gain.value = 0.04; oscillator.connect(gain); gain.connect(context.destination); oscillator.start();
+        setTimeout(() => {oscillator.stop(); void context.close();}, 140);
+    } catch { /* Autoplay may be blocked until the visitor interacts. */ }
+}
+function loadRecaptcha(key: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+        if (window.grecaptcha) return resolve();
+        const script = document.createElement('script');
+        script.src = 'https://www.google.com/recaptcha/api.js?render=' + encodeURIComponent(key); script.async = true;
+        script.onload = () => resolve(); script.onerror = () => reject(new Error('Не удалось загрузить защиту от спама.'));
+        document.head.appendChild(script);
+    });
+}
+function RatingIcons({scale, value, onPick}: {scale: 2 | 3 | 5; value: number; onPick: (score: number) => void}) {
+    const icons = scale === 2 ? [ThumbsDown, ThumbsUp] : scale === 3 ? [Frown, Meh, Smile] : [Star, Star, Star, Star, Star];
+    const names = scale === 2 ? ['Плохо', 'Хорошо'] : scale === 3 ? ['Плохо', 'Нормально', 'Хорошо'] : ['1', '2', '3', '4', '5'].map(n => n + ' из 5');
+    return <div className="aw-scale" role="group" aria-label="Оценка">{icons.map((Icon, index) => {
+        const score = index + 1, active = scale === 5 ? score <= value : score === value;
+        return <button key={score} type="button" aria-label={names[index]} aria-pressed={active} onClick={() => onPick(score)}><Icon size={20} fill={scale === 5 && active ? 'currentColor' : 'none'}/></button>;
+    })}</div>;
+}
+function Card({children, title, onClose}: {children: ReactNode; title?: string; onClose?: () => void}) {
+    return <section className="aw-card" aria-label={title}>{onClose && <button type="button" className="aw-card-x" aria-label="Закрыть" onClick={onClose}>×</button>}{title && <h3>{title}</h3>}{children}</section>;
+}
+
+export function WidgetRuntime({configuration: c, channel = '', parentOrigin = '', preview = false, previewView = 'chat', embedded = false, compact = false, onClose}: {configuration: WidgetConfig; channel?: string; parentOrigin?: string; preview?: boolean; previewView?: PreviewView; embedded?: boolean; compact?: boolean; onClose?: () => void}) {
+    const [credential, setCredential] = useState<string | null>(null);
+    const token = useRef<string | null>(null);
+    const waiters = useRef<Waiter[]>([]);
+    const [booting, setBooting] = useState(!preview);
     const [identified, setIdentified] = useState(false);
     const [started, setStarted] = useState(false);
     const [messages, setMessages] = useState<Message[]>([]);
     const [body, setBody] = useState('');
-    const [name, setName] = useState('');
-    const [phone, setPhone] = useState('');
-    const [department,setDepartment]=useState('');
+    const [values, setValues] = useState({name: '', phone: '', email: ''});
+    const [department, setDepartment] = useState('');
     const [consent, setConsent] = useState(false);
+    const [marketing, setMarketing] = useState(false);
+    const [askForm, setAskForm] = useState(false);
+    const [queued, setQueued] = useState<string | null>(null);
     const [error, setError] = useState('');
-    const [networkError,setNetworkError]=useState('');
+    const [networkError, setNetworkError] = useState('');
     const [busy, setBusy] = useState(false);
-    const [live,setLive]=useState(false);
+    const [live, setLive] = useState(false);
     const [closed, setClosed] = useState(false);
-    const [pending, setPending] = useState<Pending|null>(null);
-    const [files, setFiles] = useState<{id:number;name:string}[]>([]);
-    const [dark, setDark] = useState(c.theme === 'dark' || (c.theme === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches));
+    const [pending, setPending] = useState<Pending | null>(null);
+    const [emojiOpen, setEmojiOpen] = useState(false);
+    const input = useRef<HTMLTextAreaElement>(null);
+    const [online, setOnline] = useState(c.online ?? true);
+    const [mobile, setMobile] = useState(false);
+    const [invites, setInvites] = useState<string[]>([]);
+    const [notes, setNotes] = useState<string[]>([]);
+    const [offlineInvite, setOfflineInvite] = useState<{title: string; text: string} | null>(null);
+    const [rated, setRated] = useState<number | null>(null);
+    const [ratingScore, setRatingScore] = useState(0);
+    const [ratingComment, setRatingComment] = useState('');
+    const [ratingDismissed, setRatingDismissed] = useState(false);
+    const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme:dark)').matches);
     const active = useRef(true);
-    const recoveryRequested=useRef(false);
-    const marked=useRef(0);
+    const recoveryRequested = useRef(false);
+    const marked = useRef(0);
+    const lastOperator = useRef(0);
     const cursor = useRef(0), historyBusy = useRef(false), scroll = useRef<HTMLDivElement>(null), atBottom = useRef(true);
     const endpoint = '/widget/v1/channels/' + channel;
-    function post(type:string) { if (!preview) parent.postMessage({type}, parentOrigin); }
-    async function request(path:string, method='GET', data?:unknown):Promise<any> {
+    const dark = isDark(c.design.font.theme, systemDark);
+    const fields = c.contact_form.fields.filter(field => field.enabled);
+    const showForm = !preview ? (!booting && !identified && (c.contact_form.when === 'before' || askForm)) : previewView === 'contact' || previewView === 'consent';
+    const composerVisible = preview ? true : !booting && (identified || (c.contact_form.when === 'during' && !askForm));
+    const operatorCount = messages.filter(message => message.sender_type !== 'visitor').length;
+    const ratingReady = c.rating.enabled && !rated && !ratingDismissed && !preview && (c.rating.logic === 'resolved' ? closed : operatorCount > 0 && messages.length >= c.rating.after_messages);
+    const showRating = preview ? previewView === 'rating' : ratingReady;
+    const vars = useMemo(() => rootVars(c) as CSSProperties, [c]);
+    const greeting = online ? c.design.texts.greeting : c.design.texts.offline_message;
+
+    function post(type: string, extra: Record<string, unknown> = {}) {if (!preview) parent.postMessage({type, ...extra}, parentOrigin);}
+    // Holding the header stretches the host window; the host (SDK) owns the iframe size and clamps it to the screen.
+    const resizable = !preview && !compact && !mobile && !!parentOrigin;
+    const dragFrom = useRef<{x: number; y: number} | null>(null);
+    const drag = {
+        onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+            if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            dragFrom.current = {x: e.screenX, y: e.screenY};
+            post('aidesk:resize', {phase: 'start'});
+        },
+        onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+            if (dragFrom.current) post('aidesk:resize', {phase: 'move', dx: e.screenX - dragFrom.current.x, dy: e.screenY - dragFrom.current.y});
+        },
+        onPointerUp: () => {dragFrom.current = null;},
+        onPointerCancel: () => {dragFrom.current = null;},
+        onDoubleClick: (e: ReactMouseEvent<HTMLElement>) => {if (!(e.target as HTMLElement).closest('button')) post('aidesk:resize', {phase: 'reset'});},
+    };
+    function resetSession() {
+        token.current = null; setCredential(null); setStarted(false); setIdentified(false); setMessages([]); cursor.current = 0; marked.current = 0; lastOperator.current = 0;
+        setPending(null); setEmojiOpen(false); setRated(null); setRatingScore(0); setRatingComment(''); setRatingDismissed(false); setClosed(false); post('aidesk:forget');
+    }
+    async function request(path: string, method = 'GET', data?: unknown): Promise<any> {
         const form = data instanceof FormData;
-        const response = await fetch(endpoint + path, {method,credentials:'omit',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json',Authorization:'Bearer '+token.current,...(data !== undefined && !form ? {'Content-Type':'application/json'} : {})},body:data === undefined ? undefined : form ? data : JSON.stringify(data)});
+        const response = await fetch(endpoint + path, {method, credentials: 'omit', signal: AbortSignal.timeout(15000), headers: {Accept: 'application/json', Authorization: 'Bearer ' + token.current, ...(data !== undefined && !form ? {'Content-Type': 'application/json'} : {})}, body: data === undefined ? undefined : form ? data : JSON.stringify(data)});
         const result = await response.json();
         if (!response.ok) {
-            if (response.status === 401) {token.current=null;setCredential(null);setStarted(false);setIdentified(false);setMessages([]);cursor.current=0;marked.current=0;setPending(null);setFiles([]);post('aidesk:forget');}
-            const failure = new Error(result.errors ? Object.values(result.errors).flat().join(' ') : result.error?.message || 'Не удалось выполнить запрос.') as Error & {status:number};
-            failure.status=response.status;throw failure;
+            if (response.status === 401) resetSession();
+            const failure = new Error(result.errors ? Object.values(result.errors).flat().join(' ') : result.error?.message || 'Не удалось выполнить запрос.') as Error & {status: number};
+            failure.status = response.status; throw failure;
         }
         return result;
     }
-    function markRead(){
-        const sequence=cursor.current;
-        if(preview||!token.current||!active.current||!atBottom.current||document.visibilityState!=='visible'||!sequence||sequence<=marked.current)return;
-        marked.current=sequence;
-        void request('/read','POST',{last_read_sequence:sequence}).catch(()=>{if(marked.current===sequence)marked.current=0;});
+    function markRead() {
+        const sequence = cursor.current;
+        if (preview || !token.current || !active.current || !atBottom.current || document.visibilityState !== 'visible' || !sequence || sequence <= marked.current) return;
+        marked.current = sequence;
+        void request('/read', 'POST', {last_read_sequence: sequence}).catch(() => {if (marked.current === sequence) marked.current = 0;});
     }
     async function recover() {
         if (preview || !token.current) return;
-        if(historyBusy.current){recoveryRequested.current=true;return;}
+        if (historyBusy.current) {recoveryRequested.current = true; return;}
         historyBusy.current = true;
-        const recoveringToken=token.current;
+        const recoveringToken = token.current;
         try {
             const current = await request('/conversations/current');
-            if(recoveringToken!==token.current)return;
-            setIdentified(current.identified); setClosed(current.data?.status === 'closed');
+            if (recoveringToken !== token.current) return;
+            setIdentified(current.identified); setClosed(current.data?.status === 'closed'); if (typeof current.data?.rating === 'number') setRated(current.data.rating);
             let more = true;
             while (more && token.current) {
                 const result = await request('/messages?after_sequence=' + cursor.current);
-                if(recoveringToken!==token.current)return;
-                setMessages(old => {const map = new Map(old.map(m => [m.id,m])); for(const m of result.data) map.set(m.id,m); return [...map.values()].sort((a,b)=>a.sequence-b.sequence).map(m=>m.sender_type==='visitor'?{...m,delivery_status:m.sequence<=result.meta.operator_read_sequence?'read':'stored'}:m);});
+                if (recoveringToken !== token.current) return;
+                setMessages(old => {const map = new Map(old.map(m => [m.id, m])); for (const m of result.data) map.set(m.id, m); return [...map.values()].sort((a, b) => a.sequence - b.sequence).map(m => m.sender_type === 'visitor' ? {...m, delivery_status: m.sequence <= result.meta.operator_read_sequence ? 'read' : 'stored'} : m);});
                 cursor.current = result.meta.next_after_sequence;
                 more = result.meta.has_more;
             }
-            if(cursor.current)await request('/delivered','POST',{last_delivered_sequence:cursor.current});
-
+            if (cursor.current) await request('/delivered', 'POST', {last_delivered_sequence: cursor.current});
             setNetworkError('');
         } catch (e) {setNetworkError(e instanceof Error ? e.message : 'Соединение прервано. Повторяем подключение…');}
-        finally {historyBusy.current=false;if(recoveryRequested.current){recoveryRequested.current=false;void recover();}}
+        finally {historyBusy.current = false; setBooting(false); if (recoveryRequested.current) {recoveryRequested.current = false; void recover();}}
     }
+    function ensureSession(): Promise<string> {
+        if (token.current) return Promise.resolve(token.current);
+        return new Promise((resolve, reject) => {waiters.current.push({resolve, reject}); post('aidesk:start');});
+    }
+
     useEffect(() => {
-        const media=matchMedia('(prefers-color-scheme:dark)');
-        const update=()=>setDark(c.theme==='dark'||(c.theme==='auto'&&media.matches));update();media.addEventListener('change',update);return()=>media.removeEventListener('change',update);
-    },[c.theme]);
+        const media = matchMedia('(prefers-color-scheme:dark)');
+        const update = () => setSystemDark(media.matches); media.addEventListener('change', update); return () => media.removeEventListener('change', update);
+    }, []);
     useEffect(() => {
         if (preview) return;
-        const receive=(event:MessageEvent)=>{
-            if(event.origin!==parentOrigin||event.source!==parent||!event.data)return;
-            if(event.data.type==='aidesk:credential') {
-                const value=event.data.credential;
-                if(typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)) {token.current=value;setCredential(value);setStarted(true);}
+        const text = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : '';
+        const receive = (event: MessageEvent) => {
+            if (event.origin !== parentOrigin || event.source !== parent || !event.data) return;
+            const data = event.data;
+            if (data.type === 'aidesk:credential') {
+                const value = data.credential;
+                if (typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)) {
+                    token.current = value; setCredential(value); setStarted(true);
+                    waiters.current.splice(0).forEach(waiter => waiter.resolve(value));
+                } else setBooting(false);
             }
-            if(event.data.type==='aidesk:error') {setBusy(false);setStarted(false);setError('Не удалось начать чат. Попробуйте ещё раз.');}
-            if(event.data.type==='aidesk:visible') {active.current=event.data.visible===true;if(active.current)void recover();}
+            if (data.type === 'aidesk:error') {setBusy(false); setError('Не удалось начать чат. Попробуйте ещё раз.'); waiters.current.splice(0).forEach(waiter => waiter.reject());}
+            if (data.type === 'aidesk:visible') {active.current = data.visible === true; setMobile(data.mobile === true); if (active.current) void recover();}
+            if (data.type === 'aidesk:presence') setOnline(data.online === true);
+            if (data.type === 'aidesk:invite' && text(data.text, 500)) setInvites(old => old.includes(text(data.text, 500)) ? old : [...old, text(data.text, 500)]);
+            if (data.type === 'aidesk:system' && text(data.text, 500)) setNotes(old => old.includes(text(data.text, 500)) ? old : [...old, text(data.text, 500)]);
+            if (data.type === 'aidesk:offline_invite' && text(data.text, 500)) setOfflineInvite({title: text(data.title, 60), text: text(data.text, 500)});
         };
-        window.addEventListener('message',receive);post('aidesk:ready');
-        return()=>window.removeEventListener('message',receive);
-    },[preview,parentOrigin]);
-    useEffect(()=>{
-        if(preview||!credential)return;
-        setBusy(false);void recover();
-        let disposed=false;
-        let echo:ReturnType<typeof visitorEcho>|undefined;
-        const seen=new Set<string>();
-        void request('/realtime').then(({data})=>{
-            if(disposed||token.current!==credential)return;
-            echo=visitorEcho(endpoint,credential,()=>{token.current=null;setCredential(null);setStarted(false);setIdentified(false);setMessages([]);cursor.current=0;marked.current=0;setPending(null);setFiles([]);post('aidesk:forget');});
-            echo.connector.pusher.connection.bind('state_change',()=>setLive(false));
-            echo.private(data.channel).subscribed(()=>{setLive(true);void recover();}).error(()=>setLive(false)).listen('.chat.visitor_changed.v1',(event:{event_id:string})=>{
-                if(!event.event_id||seen.has(event.event_id))return;
-                seen.add(event.event_id);if(seen.size>500)seen.delete(seen.values().next().value!);
+        window.addEventListener('message', receive); post('aidesk:ready');
+        return () => window.removeEventListener('message', receive);
+    }, [preview, parentOrigin]);
+    useEffect(() => {
+        if (preview || !credential) return;
+        void recover();
+        let disposed = false;
+        let echo: ReturnType<typeof visitorEcho> | undefined;
+        const seen = new Set<string>();
+        void request('/realtime').then(({data}) => {
+            if (disposed || token.current !== credential) return;
+            echo = visitorEcho(endpoint, credential, resetSession);
+            echo.connector.pusher.connection.bind('state_change', () => setLive(false));
+            echo.private(data.channel).subscribed(() => {setLive(true); void recover();}).error(() => setLive(false)).listen('.chat.visitor_changed.v1', (event: {event_id: string}) => {
+                if (!event.event_id || seen.has(event.event_id)) return;
+                seen.add(event.event_id); if (seen.size > 500) seen.delete(seen.values().next().value!);
                 void recover();
             });
-        }).catch(()=>setLive(false));
-        const interval=window.setInterval(()=>{if(active.current&&document.visibilityState==='visible')void recover();},15000);
-        const restore=()=>void recover();window.addEventListener('online',restore);window.addEventListener('focus',restore);
-        return()=>{disposed=true;echo?.disconnect();setLive(false);clearInterval(interval);window.removeEventListener('online',restore);window.removeEventListener('focus',restore);};
-    },[credential,preview]);
-    useLayoutEffect(()=>{if(atBottom.current&&scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;markRead();},[messages]);
-    async function identify(event:FormEvent) {
-        event.preventDefault();if(preview)return;setBusy(true);setError('');
-        try{await request('/identify','POST',{name,phone,department_id:department?Number(department):null,consent,consent_version:'contact-v1'});setIdentified(true);}catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить контакт.');}finally{setBusy(false);}
+        }).catch(() => setLive(false));
+        const interval = window.setInterval(() => {if (active.current && document.visibilityState === 'visible') void recover();}, 15000);
+        const restore = () => void recover(); window.addEventListener('online', restore); window.addEventListener('focus', restore);
+        return () => {disposed = true; echo?.disconnect(); setLive(false); clearInterval(interval); window.removeEventListener('online', restore); window.removeEventListener('focus', restore);};
+    }, [credential, preview]);
+    useLayoutEffect(() => {if (atBottom.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; markRead();}, [messages, showForm, showRating, invites, notes]);
+    useEffect(() => {
+        const last = [...messages].reverse().find(message => message.sender_type !== 'visitor');
+        if (!last) return;
+        if (lastOperator.current && last.id > lastOperator.current && c.options.sounds) beep();
+        lastOperator.current = Math.max(lastOperator.current, last.id);
+    }, [messages]);
+
+    async function sendText(text: string) {
+        const payload = pending || {client_message_id: crypto.randomUUID(), body: text.trim(), attachment_ids: [] as number[]};
+        if (!payload.body && !payload.attachment_ids.length) return;
+        setPending(payload); setBusy(true); setError('');
+        try {
+            const result = await request('/messages', 'POST', payload);
+            setMessages(old => [...old.filter(m => m.id !== result.data.id), result.data].sort((a, b) => a.sequence - b.sequence));
+            setBody(''); setEmojiOpen(false); setPending(null); atBottom.current = true; post('aidesk:message_sent'); await recover();
+        } catch (e) {
+            const status = (e as Error & {status?: number}).status;
+            if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) setPending(null);
+            setError(e instanceof Error ? e.message : 'Не удалось отправить. Повторите отправку.');
+        } finally {setBusy(false);}
     }
-    async function send(event:FormEvent) {
-        event.preventDefault();if(preview||busy||closed)return;
-        const payload=pending||{client_message_id:crypto.randomUUID(),body:body.trim(),attachment_ids:files.map(f=>f.id)};
-        if(!payload.body&&!payload.attachment_ids.length)return;
-        setPending(payload);setBusy(true);setError('');
-        try{const result=await request('/messages','POST',payload);setMessages(old=>[...old.filter(m=>m.id!==result.data.id),result.data].sort((a,b)=>a.sequence-b.sequence));setBody('');setFiles([]);setPending(null);atBottom.current=true;await recover();}
-        catch(e){const status=(e as Error & {status?:number}).status;if(status&&status>=400&&status<500&&status!==408&&status!==429)setPending(null);setError(e instanceof Error?e.message:'Не удалось отправить. Повторите отправку.');}finally{setBusy(false);}
+    async function identify(event: FormEvent) {
+        event.preventDefault(); if (preview) return; setBusy(true); setError('');
+        try {
+            await ensureSession();
+            let captcha: string | undefined;
+            if (c.captcha.enabled && c.captcha.site_key) {
+                await loadRecaptcha(c.captcha.site_key);
+                captcha = await new Promise<string>((resolve, reject) => window.grecaptcha!.ready(() => window.grecaptcha!.execute(c.captcha.site_key, {action: 'identify'}).then(resolve, reject)));
+            }
+            await request('/identify', 'POST', {name: values.name, phone: values.phone, ...(fields.some(f => f.key === 'email') ? {email: values.email || null} : {}), department_id: department ? Number(department) : null, consent, consent_version: 'contact-v1', marketing_consent: c.consents.mailing.enabled ? marketing : undefined, captcha_token: captcha});
+            setIdentified(true); setAskForm(false);
+            if (queued) {const text = queued; setQueued(null); await sendText(text);}
+        } catch (e) {setError(e instanceof Error ? e.message : 'Не удалось сохранить контакт.');}
+        finally {setBusy(false);}
     }
-    const style:CSSProperties = {height:'100%',display:'flex',flexDirection:'column',background:dark?'#171923':'#fff',color:dark?'#f5f5fa':'#222330',fontFamily:c.font==='serif'?'Georgia,serif':c.font==='sans'?'Arial,sans-serif':'system-ui,sans-serif',fontSize:14,overflow:'hidden',borderRadius:preview?c.radius:0,...({'--accent':c.color} as CSSProperties)};
-    const field:CSSProperties={width:'100%',boxSizing:'border-box',padding:'12px',border:'1px solid '+(dark?'#444655':'#dddde7'),borderRadius:10,background:dark?'#242633':'#fff',color:'inherit',font:'inherit'};
-    const button:CSSProperties={...field,background:c.color,color:'#fff',cursor:'pointer',border:0,fontWeight:600};
-    return <section style={style} aria-label="Чат автосалона">
-        <style>{`html,body,#widget-root{height:100%;margin:0}*{box-sizing:border-box}button:disabled{opacity:.55;cursor:default}input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media(prefers-reduced-motion:no-preference){.widget-animate{animation:appear .2s ease-out}@keyframes appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}}`}</style>
-        <header style={{display:'flex',alignItems:'center',gap:10,padding:'18px',borderBottom:'1px solid '+(dark?'#333541':'#eeeef5')}}>
-            {c.logo_url?<img src={c.logo_url} referrerPolicy="no-referrer" alt="" width={36} height={36} style={{borderRadius:10,objectFit:'contain'}}/>:c.avatars&&<span aria-hidden="true" style={{background:c.color,color:'#fff',padding:10,borderRadius:12}}>А</span>}
-            <div style={{flex:1,minWidth:0}}><strong style={{display:'block',overflowWrap:'anywhere'}}>{c.name}</strong><small style={{opacity:.65}}>{c.mode==='online'?(live?'Обновления подключены':'Оставьте вопрос — мы поможем'):'Ответим в рабочее время'}</small></div>
-            <button type="button" onClick={()=>post('aidesk:close')} aria-label="Закрыть чат" style={{background:'none',color:'inherit',border:0,fontSize:24,cursor:'pointer'}}>×</button>
+    async function send(event?: FormEvent) {
+        event?.preventDefault(); if (preview || busy || closed) return;
+        const text = pending?.body ?? body;
+        if (!identified) {if (text.trim()) {setQueued(text.trim()); setAskForm(true); setBody('');} return;}
+        await sendText(text);
+    }
+    function quick(text: string) {
+        if (preview) return;
+        if (!identified) {setQueued(text); setAskForm(true); return;}
+        void sendText(text);
+    }
+    async function rate() {
+        if (preview || !ratingScore) return; setBusy(true); setError('');
+        try {await request('/rating', 'POST', {score: ratingScore, comment: ratingComment.trim() || null}); setRated(ratingScore);}
+        catch (e) {setError(e instanceof Error ? e.message : 'Не удалось отправить оценку.');}
+        finally {setBusy(false);}
+    }
+    function insertEmoji(emoji: string) {
+        const el = input.current; const start = el?.selectionStart ?? body.length; const end = el?.selectionEnd ?? body.length;
+        const next = (body.slice(0, start) + emoji + body.slice(end)).slice(0, 2000);
+        setBody(next); setEmojiOpen(false);
+        requestAnimationFrame(() => {el?.focus(); const position = Math.min(start + emoji.length, next.length); el?.setSelectionRange(position, position);});
+    }
+    async function download(file: {id: number; name: string}) {
+        try {
+            const r = await fetch(endpoint + '/attachments/' + file.id, {credentials: 'omit', headers: {Authorization: 'Bearer ' + token.current}}); if (!r.ok) throw new Error();
+            const url = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+        } catch {setError('Не удалось скачать файл.');}
+    }
+
+    const title = online ? c.design.texts.header_title : c.design.texts.offline_title;
+    const subtitle = online ? c.design.texts.header_subtitle : 'Ответим при первой возможности';
+    const previewMessages: Message[] = preview && previewView === 'chat' ? [{id: 1, sequence: 1, sender_type: 'visitor', operator_name: null, body: 'Здравствуйте! Подскажите по наличию', created_at: new Date().toISOString(), delivery_status: 'read', attachments: []}] : [];
+    const shown = preview ? previewMessages : messages;
+    const consentLabel = <>Я даю <a href={c.consent_url || '#'} target="_blank" rel="noopener noreferrer">согласие</a> на обработку персональных данных</>;
+    const quickItems = c.buttons.enabled && !shown.length && !queued ? c.buttons.items.filter(Boolean) : [];
+
+    return <section className={`aw-root aw-win${dark ? ' aw-dark' : ''}${mobile ? ' aw-flat' : ''}`} style={vars} aria-label="Чат с оператором">
+        <style>{STATIC_CSS + (embedded ? '' : 'html,body,#widget-root{height:100%;margin:0}')}</style>
+        <header className={`aw-head${resizable ? ' aw-drag' : ''}`} {...(resizable ? drag : {})} title={resizable ? 'Потяните, чтобы изменить размер окна' : undefined}>
+            <div className="aw-head-title">{title}</div>
+            <div className="aw-head-sub">{subtitle}</div>
+            <button type="button" className="aw-x" aria-label="Закрыть чат" onClick={() => {onClose?.(); post('aidesk:close');}}>×</button>
+            {live && <span role="status" className="aw-sr">Обновления подключены</span>}
         </header>
-        {preview&&<div style={{padding:8,textAlign:'center',background:c.color+'20',fontSize:12}}>Предпросмотр · сообщения не отправляются</div>}
-        <div ref={scroll} onScroll={()=>{const el=scroll.current!;atBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<40;markRead();}} style={{flex:1,overflowY:'auto',padding:18}}>
-            <p style={{lineHeight:1.6,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{c.mode==='offline'?c.offline_message:c.greeting}</p>
-            {!started&&<><div style={{display:'flex',flexWrap:'wrap',gap:8,margin:'18px 0'}}>{c.buttons.map((text,i)=><button key={i} style={{...field,width:'auto',cursor:'pointer'}} onClick={()=>{setBody(text);if(!preview){setStarted(true);setBusy(true);post('aidesk:start');}}}>{text}</button>)}</div><button style={button} disabled={busy||preview} onClick={()=>{setStarted(true);setBusy(true);post('aidesk:start');}}>Начать чат</button></>}
-            {started&&!identified&&credential&&<form onSubmit={identify} style={{display:'grid',gap:12,marginTop:20}}><strong>Как к вам обращаться?</strong><label>Ваше имя<input style={{...field,marginTop:5}} required maxLength={150} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label><label>Телефон<input style={{...field,marginTop:5}} type="tel" required maxLength={50} autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)}/></label>{(c.departments?.length||0)>0&&<label>Отдел<select style={field} required value={department} onChange={e=>setDepartment(e.target.value)}><option value="">Выберите отдел</option>{c.departments!.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}<label style={{display:'flex',alignItems:'flex-start',gap:8,fontSize:12,lineHeight:1.5}}><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>{c.consent_text}{c.privacy_url&&<> <a href={c.privacy_url} target="_blank" rel="noopener noreferrer" style={{color:'inherit'}}>Политика конфиденциальности</a></>}</span></label><button style={button} disabled={busy}>Продолжить</button><small style={{opacity:.65}}>История доступна только в этом браузере. Телефон не даёт доступ к чужим обращениям.</small></form>}
-            <div aria-live="polite" aria-label="Сообщения">{messages.map(m=><article key={m.id} className={c.animation?'widget-animate':''} style={{margin:'12px 0',marginLeft:m.sender_type==='visitor'?28:0,marginRight:m.sender_type==='visitor'?0:28,padding:12,borderRadius:14,background:m.sender_type==='visitor'?c.color+'20':dark?'#292b39':'#f2f3f8',overflowWrap:'anywhere'}}><small style={{opacity:.65}}>{m.sender_type==='visitor'?'Вы':m.operator_name||'Консультант'}</small><div style={{whiteSpace:'pre-wrap',lineHeight:1.6,marginTop:4}}>{m.body}</div>{m.attachments.map(f=><button key={f.id} style={{...field,marginTop:8,cursor:'pointer'}} onClick={async()=>{try{const r=await fetch(endpoint+'/attachments/'+f.id,{credentials:'omit',headers:{Authorization:'Bearer '+token.current}});if(!r.ok)throw new Error();const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch{setError('Не удалось скачать файл.');}}}>↓ {f.name}</button>)}<small style={{opacity:.55,display:'block',marginTop:6}}>{new Date(m.created_at).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})}{m.sender_type==='visitor'?(m.delivery_status==='read'?' · Прочитано оператором':' · Сохранено'):''}</small></article>)}</div>
+        {preview && <div className="aw-sr">Предпросмотр · сообщения не отправляются</div>}
+        <div ref={scroll} className="aw-body" onScroll={() => {const el = scroll.current!; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; markRead();}}>
+            {offlineInvite && <Card title={offlineInvite.title || c.design.texts.offline_title} onClose={() => setOfflineInvite(null)}><p style={{whiteSpace: 'pre-wrap'}}>{offlineInvite.text}</p></Card>}
+            {(preview ? previewView === 'offline' : false) && <Card title={c.design.texts.offline_title}><p style={{whiteSpace: 'pre-wrap'}}>{c.design.texts.offline_message}</p></Card>}
+            <div className="aw-row"><span className="aw-avatar" aria-hidden="true">{initial(c.name)}</span><div className="aw-bubble-msg">{greeting}</div></div>
+            {invites.map(text => <div className="aw-row" key={text}><span className="aw-avatar" aria-hidden="true">{initial(c.name)}</span><div className="aw-bubble-msg">{text}</div></div>)}
+            {quickItems.length > 0 && <div className="aw-quick">{quickItems.map((text, index) => <button key={index} type="button" onClick={() => quick(text)}>{text}</button>)}</div>}
+            <div aria-live="polite" aria-label="Сообщения">{shown.map(m => <div key={m.id} className={`aw-row${m.sender_type === 'visitor' ? ' aw-me' : ''}`}>
+                {m.sender_type !== 'visitor' && <span className="aw-avatar" aria-hidden="true">{initial(m.operator_name || c.name)}</span>}
+                <div className="aw-bubble-msg">
+                    {m.sender_type !== 'visitor' && <small className="aw-meta" style={{marginTop: 0, marginBottom: 2}}>{m.operator_name || 'Консультант'}</small>}
+                    <div>{m.body}</div>
+                    {m.attachments.map(f => <button key={f.id} type="button" className="aw-retry" style={{position: 'static', display: 'block', marginTop: 6}} onClick={() => void download(f)}>↓ {f.name}</button>)}
+                    <small className="aw-meta">{new Date(m.created_at).toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'})}{m.sender_type === 'visitor' && m.delivery_status === 'read' ? ' · Прочитано оператором' : ''}</small>
+                </div>
+            </div>)}</div>
+            {notes.map(text => <p key={text} className="aw-sys">{text}</p>)}
+            {queued && <div className="aw-row aw-me"><div className="aw-bubble-msg">{queued}</div></div>}
+            {showForm && <Card title={c.contact_form.when === 'before' || preview ? 'Представьтесь, пожалуйста' : 'Оставьте контакты, чтобы мы могли ответить'}><form onSubmit={identify} aria-label="Контакты">
+                {fields.map(field => field.key === 'phone'
+                    ? <label className="aw-field" key={field.key}><span>{field.label}{field.required ? ' *' : ''}</span>
+                        <em className="aw-mask" aria-hidden="true"><i>{values.phone}</i>{PHONE_MASK.slice(values.phone.length)}</em>
+                        <input name="phone" type="tel" inputMode="tel" required={field.required} maxLength={PHONE_MASK.length} pattern={PHONE_PATTERN} title="Формат: +7 (999) 123-45-67" autoComplete="tel" value={values.phone} onChange={e => setValues(old => ({...old, phone: maskPhone(e.target.value, old.phone)}))}/></label>
+                    : <label className="aw-field" key={field.key}><span>{field.label}{field.required ? ' *' : ''}</span>
+                        <input name={field.key} type={field.key === 'email' ? 'email' : 'text'} required={field.required} maxLength={field.key === 'name' ? 150 : 254} autoComplete={field.key} value={values[field.key]} onChange={e => setValues(old => ({...old, [field.key]: e.target.value}))}/></label>)}
+                {(c.departments?.length || 0) > 0 && <label className="aw-field"><span>Отдел</span><select required value={department} onChange={e => setDepartment(e.target.value)}><option value="">Выберите отдел</option>{c.departments!.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
+                <label className="aw-check"><input type="checkbox" required checked={consent} onChange={e => setConsent(e.target.checked)}/><span>{consentLabel}</span></label>
+                {c.consents.mailing.enabled && <label className="aw-check"><input type="checkbox" checked={marketing} onChange={e => setMarketing(e.target.checked)}/><span>Я даю <a href={c.consents.mailing.url || '#'} target="_blank" rel="noopener noreferrer">согласие</a> на получение рекламных и информационных рассылок</span></label>}
+                <button className="aw-btn" disabled={busy && !preview}>Продолжить</button>
+                {c.captcha.enabled && <p className="aw-note" style={{marginTop: 8}}>Защищено reCAPTCHA</p>}
+            </form></Card>}
+            {showRating && !rated && <Card title="Оставьте отзыв" onClose={() => setRatingDismissed(true)}>
+                <p>{c.rating.text_before}</p>
+                <RatingIcons scale={c.rating.scale} value={ratingScore} onPick={setRatingScore}/>
+                <label className="aw-field"><span>Ваш комментарий</span><input maxLength={1000} value={ratingComment} onChange={e => setRatingComment(e.target.value)}/></label>
+                <button type="button" className="aw-btn" aria-label="Отправить отзыв" disabled={!ratingScore || busy} onClick={() => void rate()}>Отправить</button>
+            </Card>}
+            {rated !== null && !preview && <Card title="Спасибо за оценку"><p>{rated * 2 > c.rating.scale ? c.rating.text_positive : c.rating.text_negative}</p></Card>}
         </div>
-        {(error||networkError)&&<div role="alert" style={{padding:'10px 18px',color:dark?'#ffb4b4':'#a51b30',fontSize:12}}>{error||networkError}</div>}
-        {started&&identified&&<form onSubmit={send} style={{padding:14,borderTop:'1px solid '+(dark?'#333541':'#eeeef5'),display:'grid',gap:8}}>{closed?<p>Диалог завершён оператором.</p>:<><textarea aria-label="Ваше сообщение" style={{...field,resize:'vertical',minHeight:70,maxHeight:140}} maxLength={10000} value={body} disabled={busy||!!pending} onChange={e=>setBody(e.target.value)} placeholder="Напишите сообщение…" onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();void send(e);}}}/>{files.map(f=><small key={f.id}>{f.name}</small>)}<div style={{display:'flex',gap:8}}><label style={{...field,width:44,textAlign:'center',cursor:'pointer'}} title="Прикрепить файл">＋<input aria-label="Прикрепить файл" type="file" hidden accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy||!!pending||files.length>=5} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;setBusy(true);try{const data=new FormData();data.append('file',file);const result=await request('/attachments','POST',data);setFiles(old=>[...old,result.data]);}catch(err){setError(err instanceof Error?err.message:'Ошибка загрузки.');}finally{setBusy(false);}}}/></label><button style={button} disabled={busy||(!body.trim()&&!files.length)}>{pending?'Повторить отправку':'Отправить'}</button></div></>}</form>}
-        {credential&&<button style={{background:'none',border:0,color:'inherit',opacity:.6,fontSize:11,padding:10,cursor:'pointer'}} disabled={busy} onClick={async()=>{try{await request('/revoke','POST');post('aidesk:forget');token.current=null;setCredential(null);setStarted(false);setIdentified(false);setMessages([]);setBody('');setFiles([]);setPending(null);cursor.current=0;marked.current=0;}catch{setError('Не удалось завершить сессию.');}}}>Завершить сессию на этом устройстве</button>}
+        {(error || networkError) && <div role="alert" className="aw-error" style={{padding: '4px 16px'}}>{error || networkError}</div>}
+        {composerVisible && <form className="aw-composer" onSubmit={e => void send(e)} aria-label="Сообщение">
+            {closed ? <p className="aw-note" style={{padding: 16}}>Диалог завершён оператором.</p> : <>
+                <textarea ref={input} aria-label="Ваше сообщение" maxLength={2000} value={body} disabled={(busy && !preview) || !!pending || preview} placeholder="Введите сообщение" onChange={e => setBody(e.target.value)} onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); void send();}}}/>
+                <button className={`aw-send${body.trim() ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || (!body.trim() && !pending)}><ArrowUp size={18}/></button>
+                <div className="aw-tools">
+                    <button type="button" aria-label="Эмодзи" title="Эмодзи" aria-expanded={emojiOpen} aria-haspopup="true" disabled={preview || busy || !!pending} onClick={() => setEmojiOpen(open => !open)}><Smile size={18}/></button>
+                </div>
+                {emojiOpen && <div className="aw-emoji" role="group" aria-label="Выберите эмодзи" onKeyDown={e => {if (e.key === 'Escape') {e.stopPropagation(); setEmojiOpen(false); input.current?.focus();}}}>{EMOJI.map(emoji => <button key={emoji} type="button" aria-label={emoji} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
+                {pending && <button type="submit" className="aw-retry" disabled={busy}>Повторить отправку</button>}
+            </>}
+        </form>}
+        {credential && <div className="aw-foot"><button type="button" disabled={busy} onClick={async () => {try {await request('/revoke', 'POST'); resetSession(); setBody('');} catch {setError('Не удалось завершить сессию.');}}}>Завершить сессию на этом устройстве</button></div>}
     </section>;
 }

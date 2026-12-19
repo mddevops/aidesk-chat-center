@@ -48,7 +48,7 @@ class OperatorController extends Controller
     {
         Gate::authorize('chat.view');
         $data = $request->validate(['q' => ['sometimes', 'string', 'max:100'], 'view' => ['sometimes', Rule::in(['all', 'mine', 'incoming'])], 'status' => ['sometimes', Rule::in(['pending', 'open', 'closed'])], 'channel_id' => ['sometimes', 'integer'], 'department_id' => ['sometimes', 'integer']]);
-        $query = Conversation::visibleTo($request->user())->with(['contact', 'channel', 'assignedUser:id,name', 'department', 'latestMessage']);
+        $query = Conversation::visibleTo($request->user())->with(['contact', 'channel', 'assignedUser:id,name', 'department', 'latestMessage', 'rating', 'visitorSession.visitor:id,public_id']);
         $query->addSelect(['last_read_sequence' => ConversationRead::select('last_read_sequence')->whereColumn('conversation_reads.conversation_id', 'conversations.id')->where('user_id', $request->user()->id)->limit(1)]);
         $query->selectSub(Message::selectRaw('COUNT(*)')->whereColumn('messages.conversation_id', 'conversations.id')->where('sender_type', 'visitor')->where('kind', 'message')->whereRaw('messages.sequence > COALESCE((SELECT last_read_sequence FROM conversation_reads WHERE conversation_reads.conversation_id = conversations.id AND user_id = ?), 0)', [$request->user()->id]), 'unread_count');
         if (($data['view'] ?? 'all') === 'mine') {
@@ -84,11 +84,22 @@ class OperatorController extends Controller
         return response()->json(['data' => $page->getCollection()->map(fn ($conversation) => ConversationPayload::make($conversation, $request->user())), 'meta' => ['next_cursor' => $page->nextCursor()?->encode(), 'has_more' => $page->hasMorePages()]]);
     }
 
+    public function counts(Request $request)
+    {
+        Gate::authorize('chat.view');
+        $visible = fn () => Conversation::visibleTo($request->user());
+
+        return response()->json(['data' => [
+            'incoming' => $visible()->whereNull('assigned_user_id')->where('status', 'pending')->count(),
+            'mine' => $visible()->where('assigned_user_id', $request->user()->id)->where('status', '!=', 'closed')->count(),
+        ]]);
+    }
+
     public function show(Request $request, Conversation $conversation)
     {
         Gate::authorize('view', $conversation);
 
-        return response()->json(['data' => ConversationPayload::make($conversation->load(['contact', 'channel', 'assignedUser', 'department', 'latestMessage']), $request->user())]);
+        return response()->json(['data' => ConversationPayload::make($conversation->load(['contact', 'channel', 'assignedUser', 'department', 'latestMessage', 'rating', 'visitorSession.visitor']), $request->user(), true)]);
     }
 
     public function messages(Request $request, Conversation $conversation)

@@ -4,6 +4,7 @@ namespace App\Chat\Actions;
 
 use App\Chat\ChatException;
 use App\Jobs\PublishChatEvent;
+use App\Jobs\SendChannelNotification;
 use App\Models\ChatEvent;
 use App\Models\Conversation;
 use App\Models\ConversationActivity;
@@ -69,11 +70,18 @@ class ChangeConversation
             $conversation->save();
             ConversationActivity::create(['conversation_id' => $conversation->id, 'actor_id' => $actor->id, 'type' => $operation, 'changes' => ['before' => $before, 'after' => $after], 'reason' => $data['reason'] ?? null, 'version' => $conversation->version]);
             $event = ChatEvent::create(['event_id' => (string) Str::uuid(), 'event_type' => $operation === 'transition' ? 'conversation.status_changed' : 'conversation.assigned', 'conversation_id' => $conversation->id, 'message_id' => null, 'aggregate_version' => $conversation->version, 'available_at' => now()]);
-            DB::afterCommit(function () use ($event, $conversation) {
+            DB::afterCommit(function () use ($event, $conversation, $after) {
                 try {
                     PublishChatEvent::dispatch((int) $conversation->organization_id, $event->id);
                 } catch (\Throwable) {
                     Log::warning('chat.outbox.enqueue_failed', ['event_id' => $event->event_id]);
+                }
+                if (($after['status'] ?? null) === 'closed') {
+                    try {
+                        SendChannelNotification::dispatch((int) $conversation->organization_id, $conversation->id, 'log');
+                    } catch (\Throwable) {
+                        Log::warning('chat.notification.enqueue_failed');
+                    }
                 }
             });
 

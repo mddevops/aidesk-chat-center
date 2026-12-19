@@ -1,12 +1,77 @@
-import {useEffect,useRef,useState} from 'react';
-import {api,ApiError} from '@/lib/api';
-type State={status:string;revision:number;capacity:number};
-export function Availability(){
-    const [state,setState]=useState<State|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-    const current=useRef<State|null>(null);
-    function accept(next:State){if(!current.current||next.revision>=current.current.revision){current.current=next;setState(next);}}
-    async function load(){try{accept((await api<{data:State}>('/api/v1/availability')).data);}catch{setError('Нет статуса');}}
-    async function heartbeat(status:string){const value=current.current;if(!value)return;try{accept((await api<{data:State}>('/api/v1/availability',{method:'POST',body:{status,revision:value.revision}})).data);setError('');}catch(e){setError((e as Error).message);if(e instanceof ApiError&&e.status===409)await load();}}
-    useEffect(()=>{void load();const interval=setInterval(()=>{if(current.current?.status==='available'&&document.visibilityState==='visible')void heartbeat('available');},30000);const restore=()=>void load();window.addEventListener('focus',restore);return()=>{clearInterval(interval);window.removeEventListener('focus',restore);};},[]);
-    return <label className="min-w-0 text-xs"><span className="sr-only">Доступность оператора</span><select aria-label="Доступность оператора" disabled={!state||busy} className="max-w-[135px] rounded-lg border border-border bg-card px-2 py-2 text-xs" value={state?.status||'offline'} onChange={async e=>{setBusy(true);await heartbeat(e.target.value);setBusy(false);}}><option value="offline">Не в сети</option><option value="available">Принимаю чаты</option><option value="away">Отошёл</option></select>{error&&<span role="alert" className="block max-w-36 text-[10px] text-red-600">{error}</span>}</label>;
+import {useSyncExternalStore} from 'react';
+import {ChevronDown} from 'lucide-react';
+import {api, ApiError} from '@/lib/api';
+import {cn} from '@/lib/utils';
+import {Button} from '@/components/ui/button';
+import {DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
+
+type State = {status: string; revision: number; capacity: number};
+type Store = {state: State | null; error: string; busy: boolean};
+
+export const AVAILABILITY_OPTIONS = [
+    {value: 'available', label: 'Принимаю чаты', dot: 'bg-emerald-500'},
+    {value: 'away', label: 'Отошёл', dot: 'bg-amber-500'},
+    {value: 'offline', label: 'Не в сети', dot: 'bg-muted-foreground/50'},
+];
+
+/**
+ * Operator availability lives in one module-level store, so the header button and the account menu show the same
+ * status and a single heartbeat keeps it fresh on every page. The revision protects against a stale tab.
+ */
+let store: Store = {state: null, error: '', busy: false};
+const listeners = new Set<() => void>();
+let started: ReturnType<typeof setInterval> | undefined;
+const emit = (next: Partial<Store>) => {store = {...store, ...next}; listeners.forEach(listener => listener());};
+function accept(next: State) {if (!store.state || next.revision >= store.state.revision) emit({state: next});}
+async function load() {try {accept((await api<{data: State}>('/api/v1/availability')).data);} catch {emit({error: 'Нет статуса'});}}
+async function heartbeat(status: string) {
+    const value = store.state; if (!value) return;
+    try {accept((await api<{data: State}>('/api/v1/availability', {method: 'POST', body: {status, revision: value.revision}})).data); emit({error: ''});}
+    catch (e) {emit({error: (e as Error).message}); if (e instanceof ApiError && e.status === 409) await load();}
+}
+export async function setAvailability(status: string) {emit({busy: true}); await heartbeat(status); emit({busy: false});}
+const restore = () => void load();
+function subscribe(listener: () => void) {
+    listeners.add(listener);
+    if (listeners.size === 1) {
+        void load();
+        started = setInterval(() => {if (store.state?.status === 'available' && document.visibilityState === 'visible') void heartbeat('available');}, 30000);
+        window.addEventListener('focus', restore);
+    }
+    return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) {clearInterval(started); window.removeEventListener('focus', restore); store = {state: null, error: '', busy: false};}
+    };
+}
+export function useAvailability() {
+    const value = useSyncExternalStore(subscribe, () => store, () => store);
+    const status = value.state?.status || 'offline';
+    return {...value, status, option: AVAILABILITY_OPTIONS.find(item => item.value === status) ?? AVAILABILITY_OPTIONS[2]};
+}
+
+/** Radio group with the three statuses; used by the header button and the account menu. */
+export function AvailabilityItems() {
+    const {status, error} = useAvailability();
+    return <>
+        <DropdownMenuRadioGroup value={status} onValueChange={value => void setAvailability(value)}>
+            {AVAILABILITY_OPTIONS.map(item => <DropdownMenuRadioItem key={item.value} value={item.value}><span className={cn('mr-1 size-2 rounded-full', item.dot)}/>{item.label}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+        {error && <p role="alert" className="text-destructive px-2 py-1.5 text-xs">{error}</p>}
+    </>;
+}
+
+export function Availability() {
+    const {state, busy, option} = useAvailability();
+    return <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" aria-label="Доступность оператора" disabled={!state || busy} className="gap-2">
+                <span className={cn('size-2 rounded-full', option.dot)}/><span className="hidden sm:inline">{option.label}</span><ChevronDown className="text-muted-foreground size-3.5"/>
+            </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Ваш статус</DropdownMenuLabel>
+            <DropdownMenuSeparator/>
+            <AvailabilityItems/>
+        </DropdownMenuContent>
+    </DropdownMenu>;
 }

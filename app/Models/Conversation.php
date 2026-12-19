@@ -39,6 +39,11 @@ class Conversation extends Model
         return $this->hasOne(Message::class)->latestOfMany();
     }
 
+    public function rating()
+    {
+        return $this->hasOne(ConversationRating::class);
+    }
+
     public function contact()
     {
         return $this->belongsTo(Contact::class);
@@ -47,6 +52,11 @@ class Conversation extends Model
     public function channel()
     {
         return $this->belongsTo(Channel::class);
+    }
+
+    public function visitorSession()
+    {
+        return $this->belongsTo(VisitorSession::class);
     }
 
     protected $fillable = ['channel_id', 'visitor_session_id', 'contact_id'];

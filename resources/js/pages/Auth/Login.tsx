@@ -1,10 +1,49 @@
-import { Head, Link, useForm } from '@inertiajs/react';
-import { MessageSquare } from 'lucide-react';
+import { Head, useForm } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
-import { Field, FormErrors } from '@/components/Field';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { AuthSplitLayout } from '@/layouts/auth-split-layout';
 
 export default function Login() {
-    const form = useForm({email: '', password: ''});
-    return <><Head title="Вход в кабинет" /><div className="min-h-dvh p-5"><div className="flex justify-end"><ThemeToggle /></div><main className="mx-auto mt-12 max-w-md rounded-2xl border border-border bg-card p-7 sm:mt-24"><Link href="/" className="inline-flex items-center gap-2 text-xl font-semibold"><MessageSquare className="text-primary" />AIDesk</Link><h1 className="mt-8 text-2xl font-semibold">Вход в кабинет</h1><p className="mt-2 text-sm text-muted-foreground">Рабочее пространство вашей команды</p><form className="mt-7 space-y-5" onSubmit={e => {e.preventDefault(); form.post('/login', {onFinish: () => form.reset('password')});}}><FormErrors errors={form.errors} /><Field label="Электронная почта" type="email" autoComplete="username" required value={form.data.email} onChange={e => form.setData('email', e.target.value)} /><Field label="Пароль" type="password" autoComplete="current-password" required value={form.data.password} onChange={e => form.setData('password', e.target.value)} /><Button disabled={form.processing} className="w-full">{form.processing ? 'Входим…' : 'Войти'}</Button></form><p className="mt-6 text-xs leading-5 text-muted-foreground">Доступ предоставляет администратор вашей организации.</p></main></div></>;
+    const form = useForm({ email: '', password: '' });
+    const errors = Object.values(form.errors).filter(Boolean);
+    return (
+        <>
+            <Head title="Вход" />
+            <div className="absolute top-4 right-4 z-10">
+                <ThemeToggle />
+            </div>
+            <AuthSplitLayout title="Вход в аккаунт" description="Введите электронную почту и пароль, чтобы войти">
+                <form
+                    className="flex flex-col gap-6"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        form.post('/login', { onFinish: () => form.reset('password') });
+                    }}
+                >
+                    {errors.length > 0 && (
+                        <Alert variant="destructive">
+                            <AlertDescription>{errors.map((message) => <p key={message}>{message}</p>)}</AlertDescription>
+                        </Alert>
+                    )}
+                    <div className="grid gap-6">
+                        <div className="grid gap-2">
+                            <Label htmlFor="email">Электронная почта</Label>
+                            <Input id="email" type="email" name="email" required autoFocus autoComplete="email" placeholder="email@example.com" value={form.data.email} aria-invalid={Boolean(form.errors.email)} onChange={(event) => form.setData('email', event.target.value)} />
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="password">Пароль</Label>
+                            <Input id="password" type="password" name="password" required autoComplete="current-password" placeholder="Пароль" value={form.data.password} aria-invalid={Boolean(form.errors.password)} onChange={(event) => form.setData('password', event.target.value)} />
+                        </div>
+                        <Button type="submit" className="mt-4 w-full" disabled={form.processing}>
+                            {form.processing ? 'Входим…' : 'Войти'}
+                        </Button>
+                    </div>
+                    <p className="text-muted-foreground text-center text-sm">Доступ предоставляет администратор вашей организации.</p>
+                </form>
+            </AuthSplitLayout>
+        </>
+    );
 }

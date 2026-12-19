@@ -1,0 +1,207 @@
+import type {Position, WidgetConfig} from './types';
+
+/** Gradient presets of the design editor: [from, to]. */
+export const GRADIENTS: [string, string][] = [
+    ['#2f324a', '#424867'], ['#475069', '#5b6785'], ['#6a4fc0', '#7b8def'], ['#0029b8', '#0a5af0'], ['#0a76d4', '#16a8d8'], ['#1d6a8a', '#7ec4c0'],
+    ['#2f4a7a', '#4a8a50'], ['#12a58a', '#2ede7d'], ['#179a1a', '#47c20e'], ['#1d4a4a', '#3a8a7a'], ['#fbc02d', '#fb9a3c'], ['#f2700f', '#d03a3a'],
+    ['#cf9f64', '#e3b373'], ['#ff6b6b', '#ff8a65'], ['#ff5a1f', '#ee1a5a'], ['#5a2a2a', '#b01e1a'], ['#b09890', '#8f6860'],
+];
+export const CLIENT_COLORS = ['#18c139', '#4a5568', '#1e88ff'];
+export const POSITIONS: [Position, string][] = [
+    ['bottom_left', 'Внизу слева'], ['bottom_center', 'Внизу по центру'], ['bottom_right', 'Внизу справа'],
+    ['side_bottom_right', 'Справа внизу'], ['side_center_right', 'Справа по центру'], ['side_bottom_left', 'Слева внизу'], ['side_center_left', 'Слева по центру'],
+];
+export const FONTS = ['Helvetica', 'Arial', 'Georgia', 'Trebuchet MS', 'Verdana', 'Tahoma'];
+export const FONT_STACKS: Record<string, string> = {
+    Helvetica: "Helvetica,Arial,sans-serif", Arial: "Arial,system-ui,-apple-system,sans-serif", Georgia: "Georgia,'Times New Roman',serif",
+    'Trebuchet MS': "'Trebuchet MS',Arial,sans-serif", Verdana: "Verdana,Geneva,sans-serif", Tahoma: "Tahoma,Geneva,sans-serif",
+};
+export const ONLINE_GREEN = '#18c139';
+
+const tile = (body: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64' fill='none' stroke='%23808080' stroke-opacity='.16' stroke-width='1.5'>${body}</svg>`).replace(/%2523/g, '%23')}")`;
+export const PATTERNS: Record<string, string> = {
+    p1: tile("<circle cx='8' cy='8' r='2'/><circle cx='40' cy='40' r='2'/>"),
+    p2: tile("<path d='M0 32h64M32 0v64'/>"),
+    p3: tile("<path d='M-8 56L56 -8M8 72L72 8'/>"),
+    p4: tile("<path d='M16 10v12M10 16h12M48 42v12M42 48h12'/>"),
+    p5: tile("<circle cx='20' cy='20' r='10'/><circle cx='52' cy='52' r='6'/>"),
+    p6: tile("<path d='M0 20q8-10 16 0t16 0 16 0 16 0M0 52q8-10 16 0t16 0 16 0 16 0'/>"),
+    p7: tile("<path d='M8 26l10-18 10 18zM40 58l10-18 10 18z'/>"),
+    p8: tile("<path d='M16 6l10 10-10 10-10-10zM48 38l10 10-10 10-10-10z'/>"),
+    p9: tile("<path d='M20 8l3 8h8l-6 5 2 8-7-5-7 5 2-8-6-5h8zM50 40l2 5h5l-4 3 1 5-4-3-4 3 1-5-4-3h5z'/>"),
+    p10: tile("<path d='M12 40c0-14 10-22 24-24 0 14-10 24-24 24zM14 38l16-16'/><path d='M44 60c0-8 5-12 12-13 0 8-5 13-12 13z'/>"),
+    p11: tile("<path d='M16 4l12 7v14l-12 7-12-7V11zM48 36l12 7v14l-12 7-12-7V43z'/>"),
+    p12: tile("<path d='M0 16l8-8 8 8 8-8 8 8 8-8 8 8 8-8M0 48l8-8 8 8 8-8 8 8 8-8 8 8 8-8'/>"),
+    p13: tile("<g fill='%23808080' fill-opacity='.3' stroke='none'><circle cx='8' cy='8' r='1.6'/><circle cx='24' cy='8' r='1.6'/><circle cx='40' cy='8' r='1.6'/><circle cx='56' cy='8' r='1.6'/><circle cx='16' cy='24' r='1.6'/><circle cx='32' cy='24' r='1.6'/><circle cx='48' cy='24' r='1.6'/><circle cx='64' cy='24' r='1.6'/><circle cx='8' cy='40' r='1.6'/><circle cx='24' cy='40' r='1.6'/><circle cx='40' cy='40' r='1.6'/><circle cx='56' cy='40' r='1.6'/><circle cx='16' cy='56' r='1.6'/><circle cx='32' cy='56' r='1.6'/><circle cx='48' cy='56' r='1.6'/><circle cx='0' cy='56' r='1.6'/></g>"),
+    p14: tile("<circle cx='32' cy='32' r='6'/><circle cx='32' cy='32' r='14'/><circle cx='32' cy='32' r='22'/>"),
+    p15: tile("<path d='M0 16a16 16 0 0 1 32 0a16 16 0 0 1 32 0M-16 32a16 16 0 0 1 32 0a16 16 0 0 1 32 0a16 16 0 0 1 32 0M0 48a16 16 0 0 1 32 0a16 16 0 0 1 32 0M-16 64a16 16 0 0 1 32 0a16 16 0 0 1 32 0a16 16 0 0 1 32 0'/>"),
+    p16: tile("<path d='M32 6l18 10v20L32 46 14 36V16zM14 16l18 10 18-10M32 26v20'/>"),
+    p17: tile("<path d='M0 32L32 0l32 32-32 32zM32 0v64M0 32h64'/>"),
+    p18: tile("<path d='M16 6q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10zM46 38q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10z'/>"),
+    p19: tile("<path d='M0 0h16v16H0zM32 0h16v16H32zM16 16h16v16H16zM48 16h16v16H48zM0 32h16v16H0zM32 32h16v16H32zM16 48h16v16H16zM48 48h16v16H48z' fill='%23808080' fill-opacity='.08' stroke='none'/>"),
+    p20: tile("<path d='M8 10h20a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H18l-6 5v-5H8a4 4 0 0 1-4-4v-8a4 4 0 0 1 4-4zM38 42h18a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-2v5l-6-5H38a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4z'/>"),
+};
+
+export function paint(c: WidgetConfig): string {
+    const {mode, from, to} = c.design.color;
+    return mode === 'solid' ? from : `linear-gradient(95deg,${from} 20%,${to} 80%)`;
+}
+export function esc(value: string): string {
+    return value.replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch] as string));
+}
+export function isDark(theme: WidgetConfig['design']['font']['theme'], systemDark: boolean): boolean {
+    return theme === 'dark' || (theme === 'auto' && systemDark);
+}
+export function rootVars(c: WidgetConfig): Record<string, string> {
+    const {family, size, weight} = c.design.font;
+    return {
+        '--aw-paint': paint(c), '--aw-from': c.design.color.from, '--aw-to': c.design.color.mode === 'solid' ? c.design.color.from : c.design.color.to,
+        '--aw-client': c.design.client_message, '--aw-font': FONT_STACKS[family] ?? FONT_STACKS.Arial, '--aw-size': size + 'px',
+        '--aw-weight': weight.startsWith('bold') ? '700' : '400', '--aw-fstyle': weight.endsWith('italic') ? 'italic' : 'normal',
+        '--aw-pattern': PATTERNS[c.design.pattern] ?? 'none',
+        '--aw-m-paint': c.design.mobile.use_desktop_color === false ? c.design.mobile.color : paint(c),
+    };
+}
+export function varsToCss(vars: Record<string, string>): string {
+    return Object.entries(vars).map(([key, value]) => `${key}:${value}`).join(';');
+}
+
+const stroke = (body: string) => `<g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</g>`;
+/** Launcher icons (outline glyphs from Lucide, ISC license, see THIRD_PARTY_NOTICES.md). Keys mirror WidgetConfiguration::ICONS. */
+export const ICONS: Record<string, {title: string; body: string}> = {
+    chat: {title: 'Облачко', body: '<path fill="#fff" d="M12 3C6.5 3 2 6.6 2 11c0 2.3 1.2 4.4 3.2 5.9L4.5 21l4.3-2.2c1 .2 2.1.4 3.2.4 5.5 0 10-3.6 10-8s-4.5-8.2-10-8.2z"/><circle cx="8" cy="11" r="1.3" fill="var(--aw-to)"/><circle cx="12" cy="11" r="1.3" fill="var(--aw-to)"/><circle cx="16" cy="11" r="1.3" fill="var(--aw-to)"/>'},
+    bubble: {title: 'Круглый диалог', body: stroke('<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>')},
+    dots: {title: 'Диалог с точками', body: stroke('<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/>')},
+    square: {title: 'Сообщение', body: stroke('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>')},
+    double: {title: 'Беседа', body: stroke('<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>')},
+    headset: {title: 'Наушники поддержки', body: stroke('<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>')},
+    plane: {title: 'Бумажный самолётик', body: stroke('<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>')},
+    heart: {title: 'Сердце', body: stroke('<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>')},
+    sparkles: {title: 'Искры', body: stroke('<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>')},
+    smile: {title: 'Улыбка', body: stroke('<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>')},
+};
+export function iconSvg(key: string | undefined, size: number): string {
+    const icon = ICONS[key ?? 'chat'] ?? ICONS.chat;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icon.body}</svg>`;
+}
+
+/** Inner HTML of the launcher button, shared by the SDK and the settings preview. All text is escaped. */
+export function launcherInner(c: WidgetConfig, online: boolean, shape: 'rect' | 'round'): string {
+    if (shape === 'round') return iconSvg(c.design.icon, 30);
+    const title = online ? c.design.texts.online_title : c.design.texts.offline_title;
+    return `<span class="aw-label-text">${esc(title)}</span><span class="aw-label-ico">${iconSvg(c.design.icon, 22)}</span>`;
+}
+/** The mobile launcher is always round. */
+export function launcherClass(c: WidgetConfig, mobile: boolean): string {
+    if (mobile) {
+        const m = c.design.mobile;
+        return `aw-launch aw-m-round aw-m-${m.position} aw-off-${m.round_offset}`;
+    }
+    const d = c.design.desktop;
+    return `aw-launch aw-${d.shape} aw-${d.position} aw-off-${d.round_offset}`;
+}export function windowClass(c: WidgetConfig, mobile: boolean): string {
+    if (mobile) return 'aw-frame aw-mobile';
+    const side = c.design.desktop.position.includes('left') ? 'left' : c.design.desktop.position === 'bottom_center' ? 'center' : 'right';
+    return `aw-frame aw-win-${side}`;
+}
+
+export const STATIC_CSS = `
+.aw-root{font-family:var(--aw-font);font-size:var(--aw-size);font-weight:var(--aw-weight);font-style:var(--aw-fstyle);line-height:1.4;color:#1b1f23}
+.aw-root *,.aw-root *::before,.aw-root *::after{box-sizing:border-box}
+.aw-launch{position:fixed;display:block;margin:0;padding:0;border:0;font:inherit;color:#fff;cursor:pointer;background:var(--aw-paint);z-index:2147483647;transition:transform .15s ease-in-out,opacity .15s ease-in-out,box-shadow .15s ease-in-out;-webkit-tap-highlight-color:transparent}
+.aw-launch:focus-visible{outline:3px solid #fff;outline-offset:-6px}
+.aw-launch:hover{transform:translateY(-2px)}
+.aw-launch.aw-hidden{display:none}
+.aw-rect{width:300px;height:40px;bottom:0;border-radius:8px 8px 0 0;box-shadow:0 12px 14px 8px rgba(0,0,0,.17);text-align:left}
+.aw-rect.aw-bottom_right{right:40px}.aw-rect.aw-bottom_left{left:40px}.aw-rect.aw-bottom_center{left:50%;margin-left:-150px}
+.aw-label-text{position:absolute;left:16px;right:48px;top:0;line-height:40px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-side_bottom_right,.aw-side_center_right,.aw-side_bottom_left,.aw-side_center_left{width:40px;height:300px;box-shadow:0 12px 14px 8px rgba(0,0,0,.17);text-align:left}
+.aw-rect.aw-side_bottom_right,.aw-rect.aw-side_center_right{right:0;bottom:auto;border-radius:8px 0 0 8px}
+.aw-rect.aw-side_bottom_left,.aw-rect.aw-side_center_left{left:0;bottom:auto;border-radius:0 8px 8px 0}
+.aw-rect.aw-side_bottom_right,.aw-rect.aw-side_bottom_left{bottom:40px}
+.aw-rect.aw-side_center_right,.aw-rect.aw-side_center_left{top:50%;margin-top:-150px}
+.aw-side_bottom_right .aw-label-text,.aw-side_center_right .aw-label-text,.aw-side_bottom_left .aw-label-text,.aw-side_center_left .aw-label-text{left:0;right:0;top:16px;bottom:16px;width:40px;line-height:40px;writing-mode:vertical-rl;transform:rotate(180deg)}
+.aw-round{width:62px;height:62px;border-radius:50%;bottom:20px;display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.28)}
+.aw-round.aw-bottom_right,.aw-round.aw-side_bottom_right,.aw-round.aw-side_center_right{right:20px}
+.aw-round.aw-bottom_left,.aw-round.aw-side_bottom_left,.aw-round.aw-side_center_left{left:20px}
+.aw-round.aw-bottom_center{left:50%;margin-left:-31px}
+.aw-round.aw-off-small{bottom:8px}.aw-round.aw-off-large{bottom:64px}
+.aw-label-ico{position:absolute;right:14px;top:9px;display:flex;pointer-events:none}
+.aw-side_bottom_right .aw-label-ico,.aw-side_center_right .aw-label-ico,.aw-side_bottom_left .aw-label-ico,.aw-side_center_left .aw-label-ico{display:none}
+.aw-m-round{background:var(--aw-m-paint,var(--aw-paint));width:56px;height:56px;bottom:16px;border-radius:50%;display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.28)}
+.aw-m-round.aw-m-right{right:16px}.aw-m-round.aw-m-left{left:16px}
+.aw-m-round.aw-off-small{bottom:8px}.aw-m-round.aw-off-large{bottom:64px}
+.aw-frame{position:fixed;bottom:0;width:336px;height:min(496px,100dvh);max-height:100dvh;border:0;background:#fff;border-radius:8px 8px 0 0;box-shadow:0 20px 40px 8px rgba(0,0,0,.25);z-index:2147483646;display:none}
+.aw-frame.aw-open{display:block;animation:aw-rise .3s cubic-bezier(.39,.24,.21,.99)}
+.aw-win-right{right:30px}.aw-win-left{left:30px}.aw-win-center{left:50%;margin-left:-168px}
+.aw-frame.aw-mobile{inset:0;width:100%;height:100dvh;max-height:none;border-radius:0}
+@keyframes aw-rise{from{transform:translateY(calc(100% - 40px))}to{transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.aw-frame.aw-open{animation:none}.aw-launch{transition:none}}
+.aw-bubble{position:fixed;z-index:2147483645;max-width:260px;padding:12px 16px;border-radius:14px 14px 0 14px;background:#fff;color:#1b1f23;box-shadow:0 8px 24px rgba(0,0,0,.22);font:15px/1.4 var(--aw-font);cursor:pointer;white-space:pre-wrap;overflow-wrap:anywhere}
+.aw-win{position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:#fff;color:#1b1f23;overflow:hidden;border-radius:8px 8px 0 0}
+.aw-win.aw-dark{background:#1d2027;color:#e8eaed}
+.aw-win.aw-flat{border-radius:0}
+.aw-head{position:relative;flex:none;height:70px;padding:16px 44px 0 16px;background:var(--aw-paint);color:#fff;border-radius:8px 8px 0 0;overflow:hidden}
+.aw-head-title{font-size:15px;line-height:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-head-sub{margin-top:4px;font-size:13px;line-height:15px;opacity:.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-x{position:absolute;top:10px;right:8px;z-index:2;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#fff;font-size:22px;line-height:1;cursor:pointer;opacity:.85}
+.aw-x:hover,.aw-x:focus-visible{opacity:1;background:rgba(255,255,255,.18)}
+.aw-head.aw-drag{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
+.aw-body{position:relative;flex:1;min-height:0;overflow-y:auto;padding:12px 16px 0;background-image:var(--aw-pattern);background-size:64px 64px;overscroll-behavior:contain}
+.aw-row{display:flex;align-items:flex-end;gap:8px;margin:0 0 10px}
+.aw-row.aw-me{justify-content:flex-end}
+.aw-avatar{flex:none;width:28px;height:28px;border-radius:50%;background:var(--aw-paint);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}
+.aw-bubble-msg{max-width:78%;padding:9px 13px;border-radius:16px 16px 16px 4px;background:#f1f0f0;color:#1b1f23;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--aw-size);line-height:1.35}
+.aw-dark .aw-bubble-msg{background:#2b2f39;color:#e8eaed}
+.aw-me .aw-bubble-msg{border-radius:16px 16px 4px 16px;background:var(--aw-client);color:#fff}
+.aw-meta{display:block;margin-top:3px;font-size:11px;opacity:.7}
+.aw-sys{margin:0 0 10px;text-align:center;font-size:13px;color:#6a737d}
+.aw-dark .aw-sys{color:#9aa0a6}
+.aw-quick{padding:0 0 12px;text-align:right}
+.aw-quick button{display:inline-flex;align-items:center;margin:0 0 6px 6px;padding:6px 16px;min-height:34px;border:0;border-radius:40px;background:#fff;color:var(--aw-client);font:500 15px/22px var(--aw-font);cursor:pointer;box-shadow:0 2px 4px -1px rgba(0,0,0,.06),0 4px 6px -1px rgba(0,0,0,.1),inset 0 0 0 1px var(--aw-client);transition:background-color .2s ease-in-out,color .2s ease-in-out}
+.aw-quick button:hover{background:var(--aw-client);color:#fff}
+.aw-dark .aw-quick button{background:transparent}
+.aw-card{position:relative;margin:0 0 12px;padding:16px 16px 14px;border-radius:0 0 12px 12px;border-top:3px solid var(--aw-client);background:#fff;color:#1b1f23;box-shadow:0 4px 18px rgba(0,0,0,.14)}
+.aw-dark .aw-card{background:#262a33;color:#e8eaed}
+.aw-card h3{margin:0 24px 8px 0;font-size:16px;line-height:1.3}
+.aw-card p{margin:0 0 12px}
+.aw-card-x{position:absolute;top:8px;right:8px;width:26px;height:26px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer;opacity:.6}
+.aw-field{position:relative;display:block;margin:0 0 14px}
+.aw-field input,.aw-field select,.aw-field textarea{width:100%;padding:16px 0 5px;border:0;border-bottom:1px solid #c9ced3;border-radius:0;background:transparent;color:inherit;font:inherit;outline:0}
+.aw-field input:focus,.aw-field select:focus,.aw-field textarea:focus{border-bottom-color:var(--aw-client);box-shadow:0 1px 0 var(--aw-client)}
+.aw-field span{position:absolute;left:0;top:0;font-size:12px;color:#6a737d;pointer-events:none}
+.aw-field input{position:relative;z-index:1}
+.aw-field em.aw-mask{position:absolute;left:0;right:0;top:16px;z-index:0;font:inherit;font-style:normal;line-height:normal;color:#9aa0a6;white-space:pre;pointer-events:none}
+.aw-field em.aw-mask i{font-style:normal;visibility:hidden}
+.aw-btn{display:block;width:100%;padding:10px 16px;border:0;border-radius:6px;background:var(--aw-client);color:#fff;font:600 15px/1.2 var(--aw-font);cursor:pointer}
+.aw-btn:disabled{opacity:.5;cursor:default}
+.aw-check{display:flex;align-items:flex-start;gap:8px;margin:0 0 10px;font-size:12px;line-height:1.45;color:#4a5159}
+.aw-dark .aw-check{color:#b4b9c0}
+.aw-check input{margin:2px 0 0;accent-color:var(--aw-client)}
+.aw-check a{color:var(--aw-client)}
+.aw-scale{display:flex;gap:10px;margin:0 0 14px}
+.aw-scale button{width:40px;height:40px;border:1px solid #d4d8dd;border-radius:50%;background:#fff;color:#6a737d;font-size:20px;cursor:pointer;display:grid;place-items:center}
+.aw-scale button[aria-pressed=true]{border-color:var(--aw-client);color:var(--aw-client);box-shadow:inset 0 0 0 1px var(--aw-client)}
+.aw-error{margin:0 0 8px;font-size:12px;color:#c4301f}
+.aw-dark .aw-error{color:#ff9d92}
+.aw-composer{position:relative;flex:none;height:110px;border-top:1px solid #e6e8eb;background:#fff;z-index:4}
+.aw-dark .aw-composer{background:#1d2027;border-top-color:#333844}
+.aw-composer textarea{display:block;width:100%;height:76px;padding:14px 58px 0 16px;border:0;resize:none;outline:0;background:transparent;color:inherit;font:inherit;font-size:var(--aw-size);line-height:20px}
+.aw-send{position:absolute;top:12px;right:13px;width:34px;height:34px;border:0;border-radius:50%;background:#f1f0f0;color:#fff;cursor:pointer;display:grid;place-items:center;transition:background-color .2s}
+.aw-send.aw-ready{background:var(--aw-client)}
+.aw-send:disabled{cursor:default}
+.aw-tools{position:absolute;left:6px;bottom:6px;display:flex;align-items:center;gap:4px;font-size:12px}
+.aw-tools button{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:#8a9199;cursor:pointer}
+.aw-tools button:hover,.aw-tools button[aria-expanded=true]{background:rgba(128,128,128,.14)}
+.aw-emoji{position:absolute;left:6px;bottom:42px;z-index:5;display:grid;grid-template-columns:repeat(5,36px);gap:2px;padding:6px;border:1px solid #e6e8eb;border-radius:10px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.aw-dark .aw-emoji{background:#262a33;border-color:#333844}
+.aw-emoji button{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;font-size:22px;line-height:1;cursor:pointer}
+.aw-emoji button:hover,.aw-emoji button:focus-visible{background:rgba(128,128,128,.18);outline:0}
+.aw-pending{position:absolute;left:44px;bottom:12px;right:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;color:#6a737d}
+.aw-retry{position:absolute;right:13px;bottom:10px;padding:5px 10px;border:1px solid var(--aw-client);border-radius:14px;background:#fff;color:var(--aw-client);font:600 12px var(--aw-font);cursor:pointer}
+.aw-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.aw-note{margin:0 0 10px;font-size:12px;color:#6a737d;text-align:center}
+.aw-foot{flex:none;padding:6px;text-align:center}
+.aw-foot button{border:0;background:none;color:inherit;opacity:.55;font-size:11px;cursor:pointer}
+.aw-stage-frame{position:absolute;bottom:0}
+`;

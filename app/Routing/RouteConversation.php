@@ -11,6 +11,9 @@ use App\Models\OperatorState;
 use App\Models\Organization;
 use App\Models\RoutingRule;
 use App\Models\User;
+use App\Models\Widget;
+use App\Models\WidgetVersion;
+use App\Widgets\WidgetConfiguration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -52,7 +55,10 @@ class RouteConversation
 
                 return true;
             });
-            $pool = $eligible->filter(fn ($user) => (int) $user->id !== (int) $rule->fallback_user_id && (! $rule->operator_ids || in_array($user->id, $rule->operator_ids, true)));
+            // «Назначить операторов» в настройках канала: пустой список означает всех операторов организации.
+            $widget = Widget::where('channel_id', $conversation->channel_id)->whereNotNull('published_version')->first();
+            $channelOperators = $widget ? WidgetConfiguration::normalize(WidgetVersion::where('widget_id', $widget->id)->where('version', $widget->published_version)->first()?->configuration ?? [])['operators']['user_ids'] : [];
+            $pool = $eligible->filter(fn ($user) => (int) $user->id !== (int) $rule->fallback_user_id && (! $rule->operator_ids || in_array($user->id, $rule->operator_ids, true)) && ($channelOperators === [] || in_array((int) $user->id, $channelOperators, true)));
             $target = $rule->strategy === 'least_load' ? $pool->sortBy(fn ($user) => sprintf('%010d:%020d', $loads[$user->id] ?? 0, $user->id))->first() : ($pool->first(fn ($user) => $user->id > (int) $rule->last_assigned_id) ?? $pool->first());
             $fallback = false;
             if (! $target && $rule->fallback_user_id) {

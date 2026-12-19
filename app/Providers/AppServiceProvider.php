@@ -39,6 +39,7 @@ class AppServiceProvider extends ServiceProvider
         });
         RateLimiter::for('operator-api', fn ($request) => Limit::perMinute($request->isMethod('GET') ? 600 : 120)->by(($request->user()?->id ?? $request->ip()).'|'.($request->isMethod('GET') ? 'read' : 'write')));
         RateLimiter::for('widget-sessions', fn ($request) => Limit::perMinute(20)->by($request->ip().'|'.$request->route('channelPublicId')));
+        RateLimiter::for('widget-visits', fn ($request) => [Limit::perMinute(120)->by($request->ip().'|'.$request->route('channelPublicId')), Limit::perMinute(12)->by((string) $request->input('key'))]);
         RateLimiter::for('widget-identify', fn ($request) => Limit::perMinute(10)->by($request->attributes->get('visitor_session')->id));
         RateLimiter::for('widget-messages', fn ($request) => Limit::perMinute(60)->by($request->attributes->get('visitor_session')->id));
         RateLimiter::for('chat-uploads', fn ($request) => Limit::perMinute(10)->by($request->attributes->get('visitor_session')?->id ?? ('operator:'.$request->user()?->id)));

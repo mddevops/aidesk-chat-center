@@ -9,17 +9,22 @@ use App\Chat\ChatException;
 use App\Chat\ChatPayload;
 use App\Chat\MessageData;
 use App\Chat\PhoneNumber;
+use App\Chat\VisitContext;
 use App\Http\Controllers\Controller;
 use App\Models\Attachment;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\ConversationRating;
 use App\Models\ConversationRead;
 use App\Models\Department;
 use App\Models\Message;
 use App\Models\Organization;
+use App\Models\Visitor;
 use App\Models\VisitorSession;
 use App\Models\Widget;
 use App\Models\WidgetVersion;
+use App\Widgets\Captcha;
+use App\Widgets\WidgetConfiguration;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -38,7 +43,11 @@ class VisitorController extends Controller
     public function session(Request $request)
     {
         $token = bin2hex(random_bytes(32));
-        $session = VisitorSession::create(['channel_id' => $request->attributes->get('widget_channel')->id, 'token_hash' => hash('sha256', $token), 'expires_at' => now()->addDays(config('chat.visitor_session_days'))]);
+        $channel = $request->attributes->get('widget_channel');
+        // Optional link to the anonymous presence record of the same browser (never grants access to anything).
+        $key = $request->input('visitor_key');
+        $visitor = is_string($key) && preg_match('/^[A-Za-z0-9-]{16,64}$/', $key) ? Visitor::where('channel_id', $channel->id)->where('key_hash', hash('sha256', $key))->first() : null;
+        $session = VisitorSession::create(['channel_id' => $channel->id, 'visitor_id' => $visitor?->id, 'token_hash' => hash('sha256', $token), 'expires_at' => now()->addDays(config('chat.visitor_session_days')), ...VisitContext::capture($request)]);
 
         return response()->json(['data' => ['credential' => $token, 'session_id' => $session->public_id, 'expires_at' => $session->expires_at->toISOString()]], 201);
     }
@@ -57,11 +66,23 @@ class VisitorController extends Controller
         if ($phoneError) {
             $validator->after(fn ($validator) => $validator->errors()->add('phone', $phoneError));
         }
-        $validator->addRules(['department_id' => ['nullable', 'integer']]);
-        $data = $validator->validate();
         $widget = Widget::where('channel_id', $request->attributes->get('widget_channel')->id)->first();
-        if ($widget && $widget->published_version) {
-            $configuration = WidgetVersion::where('widget_id', $widget->id)->where('version', $widget->published_version)->firstOrFail()->configuration;
+        $published = $widget && $widget->published_version ? WidgetConfiguration::normalize(WidgetVersion::where('widget_id', $widget->id)->where('version', $widget->published_version)->firstOrFail()->configuration) : null;
+        $emailField = collect($published['contact_form']['fields'] ?? [])->firstWhere('key', 'email');
+        $emailRules = ['nullable', 'string', 'email:rfc', 'max:254'];
+        if ($emailField && $emailField['enabled'] && $emailField['required']) {
+            $emailRules[0] = 'required';
+        }
+        $validator->addRules(['department_id' => ['nullable', 'integer'], 'email' => $emailField && $emailField['enabled'] ? $emailRules : ['prohibited'], 'marketing_consent' => ['sometimes', 'boolean'], 'captcha_token' => ['nullable', 'string', 'max:4096']]);
+        $data = $validator->validate();
+        $data['email'] = isset($data['email']) ? mb_strtolower(trim($data['email'])) : null;
+        if ($published && ! $request->attributes->get('visitor_session')->contact_id && $published['captcha']['enabled'] && ($secret = WidgetConfiguration::captchaSecret($published))) {
+            if (! app(Captcha::class)->passes($secret, (string) ($data['captcha_token'] ?? ''), (float) $published['captcha']['threshold'], $request->ip())) {
+                throw ValidationException::withMessages(['captcha_token' => 'Не удалось подтвердить, что вы не робот. Обновите страницу и повторите.']);
+            }
+        }
+        if ($published) {
+            $configuration = $published;
             $departments = $configuration['department_ids'] ?? [];
             if (($departments || ! empty($data['department_id'])) && ! in_array((int) ($data['department_id'] ?? 0), $departments, true)) {
                 throw ValidationException::withMessages(['department_id' => 'Выберите доступный отдел.']);
@@ -72,23 +93,26 @@ class VisitorController extends Controller
         if (! empty($data['department_id']) && ! Department::whereKey($data['department_id'])->exists()) {
             throw ValidationException::withMessages(['department_id' => 'Отдел недоступен.']);
         }
-        $session = DB::transaction(function () use ($request, $data, $phone) {
+        $marketing = ($published['consents']['mailing']['enabled'] ?? false) && filter_var($data['marketing_consent'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $session = DB::transaction(function () use ($request, $data, $phone, $marketing) {
             $session = VisitorSession::whereKey($request->attributes->get('visitor_session')->id)->lockForUpdate()->firstOrFail();
             if ($session->revoked_at || $session->expires_at->isPast()) {
                 throw new ChatException('invalid_credential', 'Сессия посетителя недействительна.', 401);
             }
             if ($session->contact_id) {
                 $contact = Contact::findOrFail($session->contact_id);
-                if ($contact->name !== trim($data['name']) || $contact->phone !== $phone || $session->consent_version !== $data['consent_version'] || (int) $session->department_id !== (int) ($data['department_id'] ?? 0)) {
+                if ($contact->name !== trim($data['name']) || $contact->phone !== $phone || ($contact->email ?? null) !== $data['email'] || $session->consent_version !== $data['consent_version'] || (int) $session->department_id !== (int) ($data['department_id'] ?? 0)) {
                     throw new ChatException('identity_locked', 'Контакт этой сессии уже указан.');
                 }
             } else {
-                $contact = Contact::create(['name' => trim($data['name']), 'phone' => $phone]);
+                $contact = Contact::create(['name' => trim($data['name']), 'phone' => $phone, 'email' => $data['email']]);
                 $session->department_id = $data['department_id'] ?? null;
                 $session->contact_id = $contact->id;
                 $session->consent_version = $data['consent_version'];
                 $session->consented_at = now();
+                $session->marketing_consent_at = $marketing ? now() : null;
                 $session->save();
+                $session->visitor?->update(['contact_id' => $contact->id]);
             }
 
             return $session;
@@ -104,7 +128,13 @@ class VisitorController extends Controller
 
     public function current(Request $request)
     {
-        return response()->json(['data' => ChatPayload::visitorConversation($this->conversation($request)), 'identified' => (bool) $request->attributes->get('visitor_session')->contact_id]);
+        $conversation = $this->conversation($request);
+        $data = ChatPayload::visitorConversation($conversation);
+        if ($data) {
+            $data['rating'] = ConversationRating::where('conversation_id', $conversation->id)->value('score');
+        }
+
+        return response()->json(['data' => $data, 'identified' => (bool) $request->attributes->get('visitor_session')->contact_id]);
     }
 
     public function messages(Request $request)
@@ -126,6 +156,48 @@ class VisitorController extends Controller
         [$message, $created] = $action->visitor($request->attributes->get('visitor_session'), MessageData::fromRequest($request));
 
         return response()->json(['data' => ChatPayload::message($message)], $created ? 201 : 200);
+    }
+
+    public function rate(Request $request)
+    {
+        $data = $request->validate(['score' => ['required', 'integer', 'min:1', 'max:5'], 'comment' => ['nullable', 'string', 'max:1000']]);
+        $visitor = $request->attributes->get('visitor_session');
+        $widget = Widget::where('channel_id', $visitor->channel_id)->whereNotNull('published_version')->first();
+        $rating = $widget ? WidgetConfiguration::normalize(WidgetVersion::where('widget_id', $widget->id)->where('version', $widget->published_version)->firstOrFail()->configuration)['rating'] : null;
+        if (! $rating || ! $rating['enabled']) {
+            throw new ChatException('rating_disabled', 'Оценка качества отключена.', 409);
+        }
+        if ($data['score'] > $rating['scale']) {
+            throw ValidationException::withMessages(['score' => 'Недопустимая оценка.']);
+        }
+        $comment = isset($data['comment']) ? trim($data['comment']) : null;
+        [$stored, $created] = DB::transaction(function () use ($visitor, $data, $comment, $rating) {
+            $session = VisitorSession::whereKey($visitor->id)->lockForUpdate()->firstOrFail();
+            if ($session->revoked_at || $session->expires_at->isPast()) {
+                throw new ChatException('invalid_credential', 'Сессия посетителя недействительна.', 401);
+            }
+            Organization::whereKey($session->organization_id)->lockForUpdate()->firstOrFail();
+            $conversation = Conversation::where('visitor_session_id', $session->id)->lockForUpdate()->first();
+            if (! $conversation) {
+                throw new ChatException('conversation_required', 'Оценить можно только начатый диалог.', 409);
+            }
+            $existing = ConversationRating::where('conversation_id', $conversation->id)->first();
+            if ($existing) {
+                if ($existing->score !== (int) $data['score'] || ($existing->comment ?? null) !== ($comment ?: null)) {
+                    throw new ChatException('rating_exists', 'Оценка по этому диалогу уже отправлена.');
+                }
+
+                return [$existing, false];
+            }
+            $public = Message::where('conversation_id', $conversation->id)->where('kind', 'message')->count();
+            if ($rating['logic'] === 'resolved' ? $conversation->status !== 'closed' : $public < $rating['after_messages']) {
+                throw new ChatException('rating_not_available', 'Оценка пока недоступна.', 409);
+            }
+
+            return [ConversationRating::create(['conversation_id' => $conversation->id, 'scale' => $rating['scale'], 'score' => (int) $data['score'], 'comment' => $comment ?: null]), true];
+        }, 3);
+
+        return response()->json(['data' => ['score' => $stored->score, 'scale' => $stored->scale]], $created ? 201 : 200);
     }
 
     public function read(Request $request)

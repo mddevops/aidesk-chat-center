@@ -1,23 +1,58 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ArrowLeft, Check, CheckCheck, FileText, LoaderCircle, Paperclip, Send, StickyNote, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { ArrowDown, ArrowLeft, Check, CheckCheck, FileText, LoaderCircle, PanelRight, StickyNote, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { QuickReplies } from './QuickReplies';
-import { type Attachment, type Conversation, type Message, type MessagePage, initials, statuses, time } from './types';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { channelMeta, ContactAvatar, StatusDot } from './channel';
+import { Composer } from './Composer';
+import { ConversationActions } from './ConversationActions';
+import { dayKey, dayLabel } from './format';
+import { type Activity, type Attachment, type Conversation, type Entry, type Message, type MessagePage, type Operator, statuses, time } from './types';
 
 type Pending = {client_message_id: string; body: string; kind: 'message' | 'note'; attachment_ids: number[]};
 export type Draft = {body: string; kind: 'message' | 'note'; files: Attachment[]; pending: Pending | null};
-export function ConversationThread({id, refreshTick, canManage, drafts, onBack, onClient, onCard, onChange, onUnavailable}: {id:number; refreshTick:number; canManage:boolean; drafts:MutableRefObject<Map<number,Draft>>; onBack:()=>void; onCard:()=>void; onClient:(conversation:Conversation)=>void; onChange:()=>void; onUnavailable:()=>void}) {
+type TimelineItem = {type: 'message'; at: string; message: Message} | {type: 'event'; at: string; activity: Activity};
+const sameAuthor = (a: Message, b: Message) => a.kind === 'message' && b.kind === 'message' && a.sender_type === b.sender_type && a.operator_name === b.operator_name;
+
+function eventLabel(activity: Activity, operators: Operator[]): string {
+    const actor = activity.actor.name, after = activity.changes.after;
+    const target = after.assigned_user_id ? operators.find(user => user.id === after.assigned_user_id)?.name : null;
+    const reason = activity.reason && activity.type !== 'route' ? ` — ${activity.reason}` : '';
+    switch (activity.type) {
+        case 'route': return target ? `Диалог автоматически назначен: ${target}` : 'Диалог поставлен в очередь';
+        case 'accept': return `${actor} принял диалог${reason}`;
+        case 'assign': return (target ? `${actor} передал диалог: ${target}` : `${actor} вернул диалог в общую очередь`) + reason;
+        case 'transition': return (after.status === 'closed' ? `${actor} завершил диалог` : after.status === 'pending' ? `${actor} вернул диалог в очередь` : `${actor} возобновил диалог`) + reason;
+        default: return `${actor}: ${activity.type}`;
+    }
+}
+
+function MessageBubble({message, startsGroup, contactName, seed}: {message: Message; startsGroup: boolean; contactName: string; seed?: string}) {
+    const note = message.kind === 'note', operator = message.sender_type === 'operator';
+    const label = note ? 'Внутренняя заметка' : operator ? message.operator_name || 'Команда' : contactName;
+    return <article data-message-id={message.id} className={`flex gap-2 ${note ? 'justify-center' : operator ? 'justify-end' : 'justify-start'} ${startsGroup ? 'mt-3' : 'mt-1'}`}>
+        {!note && !operator && <div className="w-8 shrink-0">{startsGroup && <ContactAvatar name={contactName} seed={seed} size="sm"/>}</div>}
+        <div className={`max-w-[88%] rounded-2xl px-3.5 py-2 text-sm sm:max-w-[75%] ${note ? 'w-full max-w-full border border-amber-300/50 bg-amber-100/70 text-amber-950 sm:max-w-full dark:bg-amber-900/20 dark:text-amber-100' : operator ? 'bg-primary text-primary-foreground rounded-br-md' : 'bg-card rounded-bl-md border'}`}>
+            {(startsGroup || note) && <div className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75">{note && <StickyNote className="size-3"/>}<span>{label}</span></div>}
+            <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.body}</p>
+            {message.attachments.map(file => <a key={file.id} className="mt-2 flex max-w-full items-center gap-2 rounded-lg border border-current/20 p-2 underline-offset-2 hover:underline" href={`/api/v1/attachments/${file.id}`} download><FileText className="size-4 shrink-0"/><span className="min-w-0 break-all">{file.name}</span></a>)}
+            <div className="mt-1 flex justify-end gap-1 text-xs opacity-65"><time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString('ru')}>{time(message.created_at)}</time>{operator && (message.kind === 'message' && message.delivery_status !== 'stored' ? <CheckCheck className="size-3.5" aria-label={message.delivery_status === 'read' ? 'Прочитано посетителем' : 'Получено браузером посетителя'}/> : <Check className="size-3.5" aria-label="Сохранено на сервере"/>)}</div>
+        </div>
+    </article>;
+}
+
+export function ConversationThread({id, refreshTick, drafts, operators, departments, cardCollapsed, onBack, onClient, onCard, onToggleCard, onChange, onChanged, onConflict, onUnavailable}: {id:number; refreshTick:number; drafts:MutableRefObject<Map<number,Draft>>; operators:Operator[]; departments:Entry[]; cardCollapsed:boolean; onBack:()=>void; onCard:()=>void; onToggleCard:()=>void; onClient:(conversation:Conversation)=>void; onChange:()=>void; onChanged:(conversation:Conversation)=>void; onConflict:()=>void; onUnavailable:()=>void}) {
     const initial = drafts.current.get(id);
     const [conversation, setConversation] = useState<Conversation | null>(null);
     const [messages, setMessages] = useState<Message[]>([]);
+    const [activities, setActivities] = useState<Activity[]>([]);
     const [body, setBody] = useState(initial?.body || '');
     const [kind, setKind] = useState<'message'|'note'>(initial?.kind || 'message');
     const [files, setFiles] = useState<Attachment[]>(initial?.files || []);
     const [pending, setPending] = useState<Pending | null>(initial?.pending || null);
     const [sending, setSending] = useState(false);
-    const [uploading, setUploading] = useState(false);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
     const [hasOlder, setHasOlder] = useState(false);
@@ -32,7 +67,6 @@ export function ConversationThread({id, refreshTick, canManage, drafts, onBack, 
     const refreshPending=useRef(false);
     const mounted = useRef(true);
     const marked = useRef(0);
-    const fileInput = useRef<HTMLInputElement>(null);
     useEffect(() => { mounted.current = true; return () => {mounted.current = false;}; }, []);
     useEffect(() => {drafts.current.set(id, {body, kind, files, pending});}, [id, body, kind, files, pending, drafts]);
     const refresh = useCallback(async () => {
@@ -68,6 +102,12 @@ export function ConversationThread({id, refreshTick, canManage, drafts, onBack, 
     }, [id, onClient, onUnavailable]);
     useEffect(() => { void refresh(); }, [refresh, refreshTick]);
     useEffect(() => {
+        if (!conversation) return;
+        let live = true;
+        void api<{data: Activity[]}>(`/api/v1/conversations/${id}/activities`).then(result => {if (live) setActivities(result.data.slice().reverse());}).catch(() => { /* The feed still works without system events. */});
+        return () => {live = false;};
+    }, [id, conversation?.version]);
+    useEffect(() => {
         const timer = window.setInterval(() => void refresh(), 15000);
         const show = () => {setVisible(!document.hidden); if (!document.hidden) void refresh();};
         document.addEventListener('visibilitychange', show);
@@ -95,7 +135,7 @@ export function ConversationThread({id, refreshTick, canManage, drafts, onBack, 
         } catch(error) {setError((error as Error).message);} finally {setOlderBusy(false);}
     }
     async function send() {
-        if (sending || uploading || !conversation?.permissions.reply) return;
+        if (sending || !conversation?.permissions.reply) return;
         const snapshot = pending || {client_message_id:crypto.randomUUID(), body:body.trim(), kind, attachment_ids:files.map(file=>file.id)};
         setPending(snapshot); setSending(true); setError('');
         try {
@@ -107,28 +147,57 @@ export function ConversationThread({id, refreshTick, canManage, drafts, onBack, 
         } catch(error) {if (mounted.current) setError((error as Error).message);}
         finally {if (mounted.current) setSending(false);}
     }
-    async function upload(chosen: FileList | null) {
-        if (!chosen) return;
-        if (chosen.length+files.length > 5) {setError('Можно прикрепить до 5 файлов.'); return;}
-        setUploading(true); setError('');
-        try {
-            for (const file of Array.from(chosen)) {
-                if (file.size > 10*1024*1024) throw new Error('Файл должен быть не больше 10 МБ.');
-                const form = new FormData(); form.append('file',file);
-                const result = await api<{data:Attachment}>('/api/v1/attachments', {method:'POST', body:form});
-                if (mounted.current) setFiles(previous => [...previous,result.data]);
-            }
-        } catch(error) {setError((error as Error).message);} finally {setUploading(false); if (fileInput.current) fileInput.current.value='';}
-    }
+    const timeline = useMemo(() => {
+        const items: TimelineItem[] = [
+            ...messages.map(message => ({type: 'message' as const, at: message.created_at, message})),
+            ...activities.map(activity => ({type: 'event' as const, at: activity.created_at, activity})),
+        ];
+        return items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+    }, [messages, activities]);
+    const scrollToEnd = () => {const el = list.current; if (el) {follow.current = true; el.scrollTo({top: el.scrollHeight, behavior: 'smooth'});}};
+    let previous: TimelineItem | null = null;
+    const rows = timeline.map(item => {
+        const newDay = !previous || dayKey(previous.at) !== dayKey(item.at);
+        const startsGroup = item.type === 'message' && (newDay || !previous || previous.type !== 'message' || !sameAuthor(previous.message, item.message) || new Date(item.at).getTime() - new Date(previous.at).getTime() > 5 * 60_000);
+        previous = item;
+        return {item, newDay, startsGroup};
+    });
     return <section className="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Переписка">
-        <header className="flex h-[76px] shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 sm:px-6"><div className="flex min-w-0 items-center gap-3"><Button variant="ghost" size="icon" className="md:hidden" aria-label="К списку диалогов" onClick={onBack}><ArrowLeft size={19}/></Button><div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/10 text-sm font-semibold text-primary">{conversation ? initials(conversation.contact.name) : '…'}</div><div className="min-w-0"><h2 className="truncate font-semibold">{conversation?.contact.name || 'Загрузка диалога…'}</h2><p className="truncate text-xs text-muted-foreground">{conversation?.channel.name}{conversation && ` · № ${conversation.id}`}</p></div></div>{conversation && <button type="button" className="shrink-0" aria-label="Открыть карточку клиента" onClick={onCard}><Badge variant="primary-light">{statuses[conversation.status]}</Badge></button>}</header>
-        {conversation && !conversation.permissions.reply && conversation.status !== 'closed' && <div role="status" className="border-b border-border bg-card px-5 py-2 text-xs text-muted-foreground">{conversation.permissions.accept ? 'Примите диалог, чтобы ответить клиенту.' : 'Режим наблюдения. Отправка и отметка прочтения недоступны.'}</div>}
-        <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-7" role="log" aria-label="История сообщений" aria-live="polite" onScroll={() => {const el=list.current; if (el) {const bottom=el.scrollHeight-el.scrollTop-el.clientHeight<60; follow.current=bottom; setAtBottom(bottom);}}}>
-            {loading && <div className="flex justify-center p-8 text-muted-foreground"><LoaderCircle className="animate-spin" aria-label="Загружаем сообщения"/></div>}
-            {hasOlder && <div className="mb-5 text-center"><Button variant="outline" disabled={olderBusy} onClick={()=>void loadOlder()}>Ранние сообщения</Button></div>}
-            <div className="space-y-5">{messages.map(message => <article key={message.id} data-message-id={message.id} className={`flex ${message.kind === 'note' ? 'justify-center' : message.sender_type === 'operator' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm sm:max-w-[80%] ${message.kind==='note' ? 'w-full border border-amber-300/50 bg-amber-100/70 text-amber-950 dark:bg-amber-900/20 dark:text-amber-100' : message.sender_type === 'operator' ? 'rounded-br-sm bg-primary text-white' : 'rounded-bl-sm border border-border bg-card'}`}><div className="mb-1 flex items-center gap-1 text-[11px] opacity-75">{message.kind==='note' && <StickyNote size={12}/>}<span>{message.kind==='note' ? 'Внутренняя заметка' : message.sender_type==='visitor' ? conversation?.contact.name : message.operator_name || 'Команда'}</span></div><p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.body}</p>{message.attachments.map(file=><a key={file.id} className="mt-2 flex max-w-full items-center gap-2 rounded-lg border border-current/20 p-2 underline-offset-2 hover:underline" href={`/api/v1/attachments/${file.id}`} download><FileText size={17} className="shrink-0"/><span className="min-w-0 break-all">{file.name}</span></a>)}<div className="mt-2 flex justify-end gap-1 text-[10px] opacity-65"><time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString('ru')}>{time(message.created_at)}</time>{message.sender_type==='operator' && (message.kind==='message'&&message.delivery_status!=='stored'?<CheckCheck size={12} aria-label={message.delivery_status==='read'?'Прочитано посетителем':'Получено браузером посетителя'}/>:<Check size={12} aria-label="Сохранено на сервере"/>)}</div></div></article>)}</div>
-        </div>
-        {error && <div role="alert" className="flex items-start justify-between gap-2 border-t border-red-500/20 bg-card px-5 py-2 text-xs text-red-600 dark:text-red-400"><span>{error}</span><button onClick={()=>setError('')} aria-label="Скрыть ошибку"><X size={15}/></button></div>}
-        {conversation?.permissions.reply ? <form onSubmit={e=>{e.preventDefault(); void send();}} className={`shrink-0 border-t border-border p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:p-4 ${kind==='note' ? 'bg-amber-50 dark:bg-amber-950/20' : 'bg-card'}`}><div className="mb-2 flex gap-2"><button type="button" disabled={!!pending} className={`rounded-md px-3 py-1 text-xs ${kind==='message' ? 'bg-primary/10 text-primary' : 'text-muted-foreground'}`} onClick={()=>setKind('message')}>Ответ клиенту</button><button type="button" disabled={!!pending} className={`rounded-md px-3 py-1 text-xs ${kind==='note' ? 'bg-amber-200 text-amber-950' : 'text-muted-foreground'}`} onClick={()=>setKind('note')}>Заметка</button></div><textarea aria-label={kind==='note' ? 'Текст внутренней заметки' : 'Сообщение клиенту'} rows={3} maxLength={10000} disabled={sending || !!pending} className="max-h-44 min-h-20 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary disabled:opacity-60" placeholder={kind==='note' ? 'Видно только вашей команде…' : 'Напишите ответ клиенту…'} value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault(); void send();}}}/>{files.length>0 && <div className="my-2 flex flex-wrap gap-2">{files.map(file=><span key={file.id} className="inline-flex max-w-full items-center gap-1 rounded-md border border-border px-2 py-1 text-xs"><span className="truncate">{file.name}</span><button type="button" disabled={!!pending} aria-label={`Убрать ${file.name}`} onClick={()=>setFiles(files.filter(f=>f.id!==file.id))}><X size={12}/></button></span>)}</div>}<div className="mt-2 flex flex-wrap items-center justify-between gap-1"><div className="flex items-center"><input ref={fileInput} type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" aria-label="Прикрепить файлы" className="sr-only" disabled={uploading||sending||!!pending} onChange={e=>void upload(e.target.files)}/><Button type="button" variant="ghost" size="icon" aria-label="Выбрать вложения" disabled={uploading||sending||!!pending} onClick={()=>fileInput.current?.click()}>{uploading ? <LoaderCircle size={18} className="animate-spin"/> : <Paperclip size={18}/>}</Button>{!pending && <QuickReplies canManage={canManage} onChoose={text=>{const next=body ? `${body}\n${text}` : text;if(next.length>10000)setError('Сообщение не должно превышать 10000 символов.');else setBody(next);}}/>}</div><Button type="submit" disabled={sending||uploading||(!body.trim()&&!files.length)}>{sending ? <LoaderCircle size={16} className="animate-spin"/> : <Send size={16}/>}<span>{pending ? 'Повторить отправку' : kind==='note' ? 'Добавить заметку' : 'Отправить'}</span></Button></div>{pending && !sending && <button type="button" className="mt-2 text-xs text-muted-foreground underline" onClick={()=>setPending(null)}>Вернуться к редактированию черновика</button>}<p className="mt-2 hidden text-[10px] text-muted-foreground sm:block">Ctrl + Enter — отправить · JPG, PNG, WebP, PDF до 10 МБ</p></form> : <div className="border-t border-border bg-card p-5 text-center text-sm text-muted-foreground">{conversation?.status==='closed' ? 'Диалог завершён. Верните его в очередь, чтобы продолжить.' : 'Доступен просмотр переписки'}</div>}
+        <header className="bg-card flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-5">
+            <div className="flex min-w-0 items-center gap-3">
+                <Button variant="ghost" size="icon" className="md:hidden" aria-label="К списку диалогов" onClick={onBack}><ArrowLeft/></Button>
+                {conversation ? <ContactAvatar name={conversation.contact.name} seed={conversation.avatar_seed} kind={conversation.channel.kind}/> : <Skeleton className="size-10 rounded-full"/>}
+                <div className="min-w-0">
+                    <h2 className="truncate text-sm font-semibold sm:text-base">{conversation?.contact.name || 'Загрузка диалога…'}</h2>
+                    {conversation && <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs"><span className="truncate">{channelMeta(conversation.channel.kind).label} · № {conversation.id}</span><span aria-hidden="true">·</span><StatusDot status={conversation.status}/><span className="shrink-0">{statuses[conversation.status]}</span>{conversation.assigned_user && <span className="hidden truncate sm:inline">· {conversation.assigned_user.name}</span>}</p>}
+                </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+                {conversation && <ConversationActions conversation={conversation} operators={operators} departments={departments} onChanged={onChanged} onConflict={onConflict} onError={setError}/>}
+                <Button variant="ghost" size="icon" className="size-8 xl:hidden" aria-label="Открыть карточку клиента" onClick={onCard}><PanelRight/></Button>
+                <Button variant="ghost" size="icon" className="hidden size-8 xl:inline-flex" aria-label="Показать или скрыть панель клиента" aria-pressed={!cardCollapsed} onClick={onToggleCard}><PanelRight/></Button>
+            </div>
+        </header>
+        {conversation && !conversation.permissions.reply && conversation.status !== 'closed' && <div role="status" className="bg-muted/50 text-muted-foreground border-b px-5 py-2 text-xs">{conversation.permissions.accept ? 'Примите диалог, чтобы ответить клиенту.' : 'Режим наблюдения. Отправка и отметка прочтения недоступны.'}</div>}
+        <div className="relative min-h-0 flex-1">
+            <div className="absolute inset-0"><ScrollArea className="h-full" viewportRef={list} viewportClassName="overscroll-contain px-3 py-4 sm:px-6" viewportProps={{role: 'log', 'aria-label': 'История сообщений', 'aria-live': 'polite', onScroll: () => {const el = list.current; if (el) {const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60; follow.current = bottom; setAtBottom(bottom);}}}}>
+                {loading && <div className="text-muted-foreground flex justify-center p-8"><LoaderCircle className="animate-spin" aria-label="Загружаем сообщения"/></div>}
+                {hasOlder && <div className="mb-4 text-center"><Button variant="outline" size="sm" disabled={olderBusy} onClick={() => void loadOlder()}>Ранние сообщения</Button></div>}
+                {!loading && !messages.length && !error && <p className="text-muted-foreground py-10 text-center text-sm">В этом диалоге пока нет сообщений.</p>}
+                <div>{rows.map(({item, newDay, startsGroup}) => <div key={`${item.type}-${item.type === 'message' ? item.message.id : item.activity.id}`}>
+                    {newDay && <div role="separator" className="my-4 flex items-center gap-3 first:mt-0"><span className="bg-border h-px flex-1"/><span className="text-muted-foreground bg-background rounded-full border px-3 py-0.5 text-xs">{dayLabel(item.at)}</span><span className="bg-border h-px flex-1"/></div>}
+                    {item.type === 'event'
+                        ? <p className="text-muted-foreground my-3 flex justify-center text-center text-xs"><span className="bg-muted rounded-full px-3 py-1">{eventLabel(item.activity, operators)} · {time(item.at)}</span></p>
+                        : <MessageBubble message={item.message} startsGroup={startsGroup} contactName={conversation?.contact.name || ''} seed={conversation?.avatar_seed}/>}
+                </div>)}</div>
+            </ScrollArea></div>
+            {!atBottom && <Button size="icon" variant="secondary" className="absolute right-5 bottom-3 rounded-full shadow-md" aria-label="К последним сообщениям" onClick={scrollToEnd}><ArrowDown/></Button>}
+        </div>        {error && <div role="alert" className="flex items-start justify-between gap-2 border-t border-red-500/20 bg-card px-5 py-2 text-xs text-red-600 dark:text-red-400"><span>{error}</span><Button type="button" variant="ghost" size="icon" className="size-6" onClick={()=>setError('')} aria-label="Скрыть ошибку"><X size={15}/></Button></div>}
+        {conversation?.permissions.reply ? <form onSubmit={e=>{e.preventDefault(); void send();}} className={`shrink-0 border-t border-border p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:p-4 ${kind==='note' ? 'bg-amber-50/60 dark:bg-amber-950/20' : 'bg-card'}`}><Tabs value={kind} onValueChange={value=>setKind(value as typeof kind)} className="mb-2"><TabsList className="h-8"><TabsTrigger value="message" disabled={!!pending} className="px-3 text-xs">Ответ клиенту</TabsTrigger><TabsTrigger value="note" disabled={!!pending} className="px-3 text-xs data-[state=active]:bg-amber-200 data-[state=active]:text-amber-950 dark:data-[state=active]:bg-amber-300 dark:data-[state=active]:text-amber-950">Заметка</TabsTrigger></TabsList></Tabs>
+            <Composer value={body} onChange={setBody} label={kind==='note' ? 'Текст внутренней заметки' : 'Сообщение клиенту'} placeholder={kind==='note' ? 'Видно только вашей команде…' : 'Напишите ответ клиенту…'} maxLength={10000} disabled={sending || !!pending} sending={sending} note={kind==='note'}
+                canSend={!sending && (!!body.trim() || files.length>0)} submitLabel={pending ? 'Повторить отправку' : kind==='note' ? 'Добавить заметку' : 'Отправить'} onTooLong={()=>setError('Сообщение не должно превышать 10000 символов.')}
+                onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault(); void send();}}}/>
+            {files.length>0 && <div className="mt-2 flex flex-wrap gap-2">{files.map(file=><span key={file.id} className="inline-flex max-w-full items-center gap-1 rounded-md border border-border px-2 py-1 text-xs"><span className="truncate">{file.name}</span><Button type="button" variant="ghost" size="icon" className="size-5" disabled={!!pending} aria-label={`Убрать ${file.name}`} onClick={()=>setFiles(files.filter(f=>f.id!==file.id))}><X size={12}/></Button></span>)}</div>}
+            {pending && !sending && <Button type="button" variant="link" size="sm" className="text-muted-foreground mt-2 h-auto p-0 text-xs" onClick={()=>setPending(null)}>Вернуться к редактированию черновика</Button>}</form> : <div className="border-t border-border bg-card p-5 text-center text-sm text-muted-foreground">{conversation?.status==='closed' ? 'Диалог завершён. Верните его в очередь, чтобы продолжить.' : 'Доступен просмотр переписки'}</div>}
     </section>;
 }

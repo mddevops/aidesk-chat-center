@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Chat\VisitBeaconController;
 use App\Http\Controllers\Chat\VisitorController;
 use App\Http\Controllers\Widgets\PublicWidgetController;
 use App\Http\Controllers\Widgets\VisitorBroadcastController;
@@ -8,8 +9,10 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('widget/v1/channels/{channelPublicId}')->middleware('widget.channel')->group(function () {
     Route::get('/configuration', [PublicWidgetController::class, 'configuration']);
     Route::get('/frame', [PublicWidgetController::class, 'frame']);
+    Route::get('/consent', [PublicWidgetController::class, 'consent']);
     Route::options('/{path?}', fn () => response()->noContent())->where('path', '.*');
     Route::post('/sessions', [VisitorController::class, 'session'])->middleware('throttle:widget-sessions');
+    Route::post('/visits', [VisitBeaconController::class, 'store'])->middleware('throttle:widget-visits');
     Route::middleware('visitor.credential')->group(function () {
         Route::post('/broadcasting/auth', VisitorBroadcastController::class)->middleware('throttle:60,1');
         Route::get('/realtime', [VisitorController::class, 'realtime']);
@@ -20,6 +23,7 @@ Route::prefix('widget/v1/channels/{channelPublicId}')->middleware('widget.channe
         Route::post('/delivered', [VisitorController::class, 'delivered']);
         Route::post('/read', [VisitorController::class, 'read']);
         Route::post('/revoke', [VisitorController::class, 'revoke']);
+        Route::post('/rating', [VisitorController::class, 'rate'])->middleware('throttle:30,1');
         Route::post('/attachments', [VisitorController::class, 'upload'])->middleware('throttle:chat-uploads');
         Route::get('/attachments/{attachment}', [VisitorController::class, 'download']);
     });

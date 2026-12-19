@@ -1,1 +1,33 @@
-export type WidgetConfig = {department_ids:number[];departments?:{id:number;name:string}[];name:string;logo_url:string|null;color:string;theme:'light'|'dark'|'auto';font:'system'|'sans'|'serif';width:number;height:number;position:'left'|'right';offset_x:number;offset_y:number;radius:number;shadow:boolean;animation:boolean;avatars:boolean;greeting:string;buttons:string[];mobile_fullscreen:boolean;mode:'online'|'offline';offline_message:string;consent_text:string;privacy_url:string|null};
+export type Condition = {type: string; op: string; value: string | number | null};
+export type Rule = {id: string; name: string; enabled: boolean; match: 'all' | 'any'; conditions: Condition[]; action: {type: 'invite_message' | 'offline_invite' | 'hide_label' | 'system_message'; title: string; text: string}};
+export type Position = 'bottom_left' | 'bottom_center' | 'bottom_right' | 'side_bottom_right' | 'side_center_right' | 'side_bottom_left' | 'side_center_left';
+export type Offset = 'default' | 'small' | 'large';
+export type FormField = {key: 'name' | 'phone' | 'email'; label: string; enabled: boolean; required: boolean};
+
+/** Channel settings. The editor receives every group; visitors only get the public subset (no notifications/operators). */
+export type WidgetConfig = {
+    department_ids: number[];
+    departments?: {id: number; name: string}[];
+    name: string;
+    options: {language?: 'ru'; sounds: boolean; hide_when_offline: boolean; deferred_load: boolean; track_visitors?: boolean};
+    rating: {enabled: boolean; scale: 2 | 3 | 5; logic: 'messages' | 'resolved'; after_messages: number; text_before: string; text_positive: string; text_negative: string};
+    operators?: {user_ids: number[]};
+    buttons: {enabled: boolean; items: string[]};
+    notifications?: {log_emails: string[]; offline_emails: string[]; timezone: string; send_logs: boolean; min_online: number; offline_plain: boolean};
+    design: {
+        desktop: {shape: 'rect' | 'round'; position: Position; round_offset: Offset};
+        mobile: {shape: 'rect' | 'round'; position: 'left' | 'right'; round_offset: Offset; use_desktop_color: boolean; color: string};
+        font: {family: string; size: number; weight: 'normal' | 'bold' | 'italic' | 'bold_italic'; theme: 'auto' | 'light' | 'dark'};
+        color: {mode: 'solid' | 'gradient'; from: string; to: string};
+        client_message: string;
+        pattern: string;
+        icon: string;
+        texts: {online_title: string; offline_title: string; offline_message: string; header_title: string; header_subtitle: string; greeting: string};
+    };
+    auto_actions: {rules: Rule[]};
+    contact_form: {when: 'before' | 'during'; fields: FormField[]};
+    consents: {personal: {type: 'standard' | 'custom'; company: string; address: string; url: string | null}; mailing: {enabled: boolean; url: string | null}};
+    captcha: {enabled: boolean; site_key: string; threshold?: number; secret_set?: boolean; secret_key?: string};
+    online?: boolean;
+    consent_url?: string;
+};

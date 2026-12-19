@@ -10,8 +10,9 @@
     "license": "MIT",
     "require": {
         "php": "^8.3",
-        "laravel/framework": "^13.0",
+        "geoip2/geoip2": "^3.5",
         "inertiajs/inertia-laravel": "^2.0",
+        "laravel/framework": "^13.0",
         "laravel/reverb": "^1.0",
         "predis/predis": "^3.0"
     },

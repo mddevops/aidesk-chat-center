@@ -4,6 +4,7 @@ namespace App\Chat\Actions;
 
 use App\Chat\ChatException;
 use App\Jobs\PublishChatEvent;
+use App\Jobs\SendChannelNotification;
 use App\Models\Attachment;
 use App\Models\ChatEvent;
 use App\Models\Conversation;
@@ -31,14 +32,28 @@ class SendMessage
             }
             Organization::whereKey($session->organization_id)->lockForUpdate()->firstOrFail();
             $conversation = Conversation::where('visitor_session_id', $session->id)->lockForUpdate()->first();
+            $isNew = false;
             if (! $conversation) {
+                $isNew = true;
                 $conversation = new Conversation(['channel_id' => $session->channel_id, 'visitor_session_id' => $session->id, 'contact_id' => $session->contact_id]);
                 $conversation->department_id = $session->department_id;
                 $conversation->save();
                 $conversation = app(RouteConversation::class)->handle($conversation);
             }
 
-            return $this->persist($conversation, $data, 'visitor:'.$session->public_id, $session->id, null);
+            $result = $this->persist($conversation, $data, 'visitor:'.$session->public_id, $session->id, null);
+            if ($isNew) {
+                $tenant = (int) $conversation->organization_id;
+                DB::afterCommit(function () use ($tenant, $conversation) {
+                    try {
+                        SendChannelNotification::dispatch($tenant, $conversation->id, 'new');
+                    } catch (\Throwable) {
+                        Log::warning('chat.notification.enqueue_failed');
+                    }
+                });
+            }
+
+            return $result;
         }, 3);
     }
 
