@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Chat;
 use App\Chat\Actions\NotifyReceipt;
 use App\Chat\Actions\SendMessage;
 use App\Chat\Actions\StoreAttachment;
+use App\Chat\AnonymousContact;
 use App\Chat\ChatException;
 use App\Chat\ChatPayload;
 use App\Chat\MessageData;
@@ -263,7 +264,7 @@ class VisitorController extends Controller
     public function upload(Request $request, StoreAttachment $action)
     {
         if (! $request->attributes->get('visitor_session')->contact_id) {
-            throw new ChatException('identity_required', 'Сначала укажите контактные данные.', 403);
+            DB::transaction(fn () => AnonymousContact::ensure(VisitorSession::whereKey($request->attributes->get('visitor_session')->id)->lockForUpdate()->firstOrFail()), 3);
         }
 
         return response()->json(['data' => ChatPayload::attachment($action->handle($request, $request->attributes->get('visitor_session')->id, null))], 201);

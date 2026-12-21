@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { ArrowDown, ArrowLeft, Check, CheckCheck, FileText, LoaderCircle, PanelRight, RotateCw, StickyNote, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Check, CheckCheck, Copy, FileText, LoaderCircle, PanelRight, RotateCw, StickyNote, UserRoundPlus, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { channelMeta, ContactAvatar, StatusDot } from './channel';
 import { Composer } from './Composer';
 import { ConversationActions } from './ConversationActions';
-import { dayKey, dayLabel } from './format';
+import { canonicalPhone, dayKey, dayLabel, splitPhones } from './format';
 import { type Activity, type Attachment, type Conversation, type Entry, type Message, type MessagePage, type Operator, statuses, time } from './types';
 
 type Pending = {client_message_id: string; body: string; kind: 'message' | 'note'; attachment_ids: number[]};
@@ -29,21 +30,32 @@ function eventLabel(activity: Activity, operators: Operator[]): string {
     }
 }
 
-function MessageBubble({message, startsGroup, contactName, seed}: {message: Message; startsGroup: boolean; contactName: string; seed?: string}) {
+/** A phone number written by the client: a click offers to save it to the contact or to copy it. */
+function PhoneLink({raw, saved, onSave}: {raw: string; saved: boolean; onSave?: (raw: string) => void}) {
+    const copy = () => {void navigator.clipboard?.writeText(canonicalPhone(raw)).catch(() => { /* Clipboard is unavailable in insecure contexts. */});};
+    return <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label={`Номер ${raw}: действия`} className="underline decoration-dotted underline-offset-2 hover:decoration-solid">{raw}</button></DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+            {onSave && <DropdownMenuItem disabled={saved} onSelect={() => onSave(raw)}><UserRoundPlus/>{saved ? 'Уже в контактах' : 'Сохранить в контакты'}</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={copy}><Copy/>Скопировать</DropdownMenuItem>
+        </DropdownMenuContent>
+    </DropdownMenu>;
+}
+
+function MessageBubble({message, startsGroup, contactName, contactPhone, seed, onSavePhone}: {message: Message; startsGroup: boolean; contactName: string; contactPhone: string | null; seed?: string; onSavePhone?: (raw: string) => void}) {
     const note = message.kind === 'note', operator = message.sender_type === 'operator';
     const label = note ? 'Внутренняя заметка' : operator ? message.operator_name || 'Команда' : contactName;
     return <article data-message-id={message.id} className={`flex gap-2 ${note ? 'justify-center' : operator ? 'justify-end' : 'justify-start'} ${startsGroup ? 'mt-3' : 'mt-1'}`}>
         {!note && !operator && <div className="w-8 shrink-0">{startsGroup && <ContactAvatar name={contactName} seed={seed} size="sm"/>}</div>}
         <div className={`max-w-[88%] rounded-2xl px-3.5 py-2 text-sm sm:max-w-[75%] ${note ? 'w-full max-w-full border border-amber-300/50 bg-amber-100/70 text-amber-950 sm:max-w-full dark:bg-amber-900/20 dark:text-amber-100' : operator ? 'bg-primary text-primary-foreground rounded-br-md' : 'bg-card rounded-bl-md border'}`}>
             {(startsGroup || note) && <div className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75">{note && <StickyNote className="size-3"/>}<span>{label}</span></div>}
-            <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.body}</p>
+            <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.sender_type === 'visitor' && !note ? splitPhones(message.body).map((piece, index) => typeof piece === 'string' ? piece : <PhoneLink key={index} raw={piece.phone} saved={canonicalPhone(piece.phone) === contactPhone} onSave={onSavePhone}/>) : message.body}</p>
             {message.attachments.map(file => <a key={file.id} className="mt-2 flex max-w-full items-center gap-2 rounded-lg border border-current/20 p-2 underline-offset-2 hover:underline" href={`/api/v1/attachments/${file.id}`} download><FileText className="size-4 shrink-0"/><span className="min-w-0 break-all">{file.name}</span></a>)}
             <div className="mt-1 flex justify-end gap-1 text-xs opacity-65"><time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString('ru')}>{time(message.created_at)}</time>{operator && (message.kind === 'message' && message.delivery_status !== 'stored' ? <CheckCheck className="size-3.5" aria-label={message.delivery_status === 'read' ? 'Прочитано посетителем' : 'Получено браузером посетителя'}/> : <Check className="size-3.5" aria-label="Сохранено на сервере"/>)}</div>
         </div>
     </article>;
 }
 
-export function ConversationThread({id, refreshTick, drafts, operators, departments, cardCollapsed, onBack, onClient, onCard, onToggleCard, onChange, onChanged, onConflict, onUnavailable}: {id:number; refreshTick:number; drafts:MutableRefObject<Map<number,Draft>>; operators:Operator[]; departments:Entry[]; cardCollapsed:boolean; onBack:()=>void; onCard:()=>void; onToggleCard:()=>void; onClient:(conversation:Conversation)=>void; onChange:()=>void; onChanged:(conversation:Conversation)=>void; onConflict:()=>void; onUnavailable:()=>void}) {
+export function ConversationThread({id, refreshTick, drafts, operators, departments, cardCollapsed, onBack, onClient, onCard, onToggleCard, onChange, onChanged, onContact, onConflict, onUnavailable}: {id:number; refreshTick:number; drafts:MutableRefObject<Map<number,Draft>>; operators:Operator[]; departments:Entry[]; cardCollapsed:boolean; onBack:()=>void; onCard:()=>void; onToggleCard:()=>void; onClient:(conversation:Conversation)=>void; onChange:()=>void; onChanged:(conversation:Conversation)=>void; onContact:(conversation:Conversation)=>void; onConflict:()=>void; onUnavailable:()=>void}) {
     const initial = drafts.current.get(id);
     const [conversation, setConversation] = useState<Conversation | null>(null);
     const [messages, setMessages] = useState<Message[]>([]);
@@ -134,6 +146,14 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
             requestAnimationFrame(() => {if (list.current) list.current.scrollTop = list.current.scrollHeight-height+top;});
         } catch(error) {setError((error as Error).message);} finally {setOlderBusy(false);}
     }
+    async function savePhone(phone: string) {
+        setError('');
+        try {
+            const saved = (await api<{data: Conversation}>(`/api/v1/conversations/${id}/contact`, {method: 'PATCH', body: {phone}})).data;
+            if (!mounted.current) return;
+            setConversation(saved); onContact(saved);
+        } catch (error) {if (mounted.current) setError((error as Error).message);}
+    }
     async function send() {
         if (sending || !conversation?.permissions.reply) return;
         const snapshot = pending || {client_message_id:crypto.randomUUID(), body:body.trim(), kind, attachment_ids:files.map(file=>file.id)};
@@ -188,7 +208,7 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
                     {newDay && <div role="separator" className="my-4 flex items-center gap-3 first:mt-0"><span className="bg-border h-px flex-1"/><span className="text-muted-foreground bg-background rounded-full border px-3 py-0.5 text-xs">{dayLabel(item.at)}</span><span className="bg-border h-px flex-1"/></div>}
                     {item.type === 'event'
                         ? <p className="text-muted-foreground my-3 flex justify-center text-center text-xs"><span className="bg-muted rounded-full px-3 py-1">{eventLabel(item.activity, operators)} · {time(item.at)}</span></p>
-                        : <MessageBubble message={item.message} startsGroup={startsGroup} contactName={conversation?.contact.name || ''} seed={conversation?.avatar_seed}/>}
+                        : <MessageBubble message={item.message} startsGroup={startsGroup} contactName={conversation?.contact.name || ''} contactPhone={conversation?.contact.phone ?? null} seed={conversation?.avatar_seed} onSavePhone={conversation?.permissions.reply ? phone => void savePhone(phone) : undefined}/>}
                 </div>)}</div>
                 {pending && <div aria-label={sending ? 'Отправляется' : 'Не доставлено'} className="mt-3">
                     <article className="flex justify-end"><div className={`max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm sm:max-w-[75%] ${pending.kind === 'note' ? 'border border-amber-300/50 bg-amber-100/70 text-amber-950 dark:bg-amber-900/20 dark:text-amber-100' : 'bg-primary text-primary-foreground'} ${sending ? 'opacity-60' : 'ring-1 ring-red-500'}`}>

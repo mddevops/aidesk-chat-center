@@ -2,6 +2,7 @@
 
 namespace App\Chat\Actions;
 
+use App\Chat\AnonymousContact;
 use App\Chat\ChatException;
 use App\Jobs\PublishChatEvent;
 use App\Jobs\SendChannelNotification;
@@ -27,9 +28,7 @@ class SendMessage
             if ($session->revoked_at || $session->expires_at->isPast()) {
                 throw new ChatException('invalid_credential', 'Сессия посетителя недействительна.', 401);
             }
-            if (! $session->contact_id) {
-                throw new ChatException('identity_required', 'Перед сообщением укажите имя, телефон и согласие.', 403);
-            }
+            $session = AnonymousContact::ensure($session);
             Organization::whereKey($session->organization_id)->lockForUpdate()->firstOrFail();
             $conversation = Conversation::where('visitor_session_id', $session->id)->lockForUpdate()->first();
             $isNew = false;

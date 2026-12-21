@@ -41,4 +41,30 @@ export function listTime(value: string, now = new Date()): string {
     return new Intl.DateTimeFormat('ru', {day: '2-digit', month: '2-digit'}).format(new Date(value));
 }
 
+export type PhonePiece = string | {phone: string};
+const PHONE_RE = /(?<![\d+])\+?\d[\d ()\u00a0.-]{6,18}\d(?!\d)/g;
+
+/** Same normalisation as the server (+7… for Russian numbers) so a saved phone can be compared with a written one. */
+export function canonicalPhone(raw: string): string {
+    const digits = raw.replace(/\D/g, '');
+    if (raw.trim().startsWith('+')) return '+' + digits;
+    return '+' + (digits.length === 11 && digits[0] === '8' ? '7' + digits.slice(1) : digits.length === 10 ? '7' + digits : digits);
+}
+
+/** Cuts phone numbers out of a message: Russian 10/11 digit numbers and international +… numbers. */
+export function splitPhones(text: string): PhonePiece[] {
+    const pieces: PhonePiece[] = [];
+    let last = 0;
+    for (const match of text.matchAll(PHONE_RE)) {
+        const raw = match[0], digits = raw.replace(/\D/g, '');
+        const valid = raw.startsWith('+') ? digits.length >= 8 && digits.length <= 15 : (digits.length === 11 && /^[78]/.test(digits)) || (digits.length === 10 && digits[0] === '9');
+        if (!valid) continue;
+        if (match.index! > last) pieces.push(text.slice(last, match.index));
+        pieces.push({phone: raw});
+        last = match.index! + raw.length;
+    }
+    if (last < text.length) pieces.push(text.slice(last));
+    return pieces;
+}
+
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;

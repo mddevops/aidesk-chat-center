@@ -33,7 +33,7 @@ export type WidgetConfig = {
         texts: {online_title: string; offline_title: string; offline_message: string; header_title: string; header_subtitle: string; agent_title?: string; greeting: string};
     };
     auto_actions: {rules: Rule[]};
-    contact_form: {when: 'before' | 'during'; fields: FormField[]};
+    contact_form: {when: 'never' | 'before' | 'during'; fields: FormField[]};
     consents: {enabled: boolean; items: ConsentItem[]; personal: {company: string; address: string}};
     captcha: {enabled: boolean; site_key: string; threshold?: number; secret_set?: boolean; secret_key?: string};
     online?: boolean;

@@ -32,7 +32,7 @@ type Row = {
     device: { browser: string | null; os: string | null; device: 'desktop' | 'mobile' | 'tablet' | null };
     geo: { country_code: string | null; country: string | null; region: string | null; city: string | null }; ip: string | null;
     interest: 'high' | 'medium' | 'low'; dialogs: number; conversation: { id: number; status: string; assigned_user: string | null } | null;
-    contact: { name: string; phone: string } | null;
+    contact: { name: string; phone: string | null } | null;
 };
 type Result = { data: Row[]; meta: { total: number; limit: number; online_total: number } };
 

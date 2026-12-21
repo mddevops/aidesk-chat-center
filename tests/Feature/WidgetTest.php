@@ -438,3 +438,45 @@ it('lets the owner switch the confirmation off and rejects malformed consent lin
     $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '89991234567', 'consent_version' => 'contact-v1'], ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin])->assertOk();
     expect(VisitorSession::withoutGlobalScopes()->firstOrFail()->consented_at)->toBeNull();
 });
+
+it('lets the visitor write without a form by default, names them by number and lets an operator save the name and a phone from the chat', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site);
+    expect(WidgetConfiguration::defaults()['contact_form']['when'])->toBe('never');
+    $this->getJson($base.'/configuration')->assertOk()->assertJsonPath('data.configuration.contact_form.when', 'never');
+
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->assertCreated()->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $this->getJson($base.'/conversations/current', $headers)->assertOk()->assertJsonPath('identified', false);
+    $this->postJson($base.'/messages', ['body' => 'Здравствуйте, мой номер 8 (999) 123-45-67', 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated();
+
+    $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+    $contact = Contact::withoutGlobalScopes()->findOrFail($conversation->contact_id);
+    expect($contact->name)->toBe('Посетитель №'.$contact->id)->and($contact->phone)->toBeNull();
+    $this->getJson($base.'/conversations/current', $headers)->assertOk()->assertJsonPath('identified', true);
+    // The same anonymous contact is kept for the next messages.
+    $this->postJson($base.'/messages', ['body' => 'И ещё вопрос', 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated();
+    expect(Contact::withoutGlobalScopes()->count())->toBe(1);
+
+    $this->actingAs($owner);
+    $this->getJson('/api/v1/conversations/'.$conversation->id)->assertOk()->assertJsonPath('data.contact.phone', null);
+    $this->patchJson('/api/v1/conversations/'.$conversation->id.'/contact', [])->assertUnprocessable();
+    $this->patchJson('/api/v1/conversations/'.$conversation->id.'/contact', ['phone' => 'не номер'])->assertUnprocessable()->assertJsonValidationErrors(['phone']);
+    $this->patchJson('/api/v1/conversations/'.$conversation->id.'/contact', ['phone' => '8 (999) 123-45-67'])->assertOk()->assertJsonPath('data.contact.phone', '+79991234567');
+    $this->patchJson('/api/v1/conversations/'.$conversation->id.'/contact', ['name' => '  Иван Петров '])->assertOk()->assertJsonPath('data.contact.name', 'Иван Петров')->assertJsonPath('data.contact.phone', '+79991234567');
+    $this->getJson('/api/v1/conversations?q='.urlencode('999 123-45-67'))->assertOk()->assertJsonCount(1, 'data');
+
+    // Another organization cannot touch this contact.
+    [$stranger] = widgetOwner();
+    $this->actingAs($stranger)->patchJson('/api/v1/conversations/'.$conversation->id.'/contact', ['name' => 'Чужой'])->assertNotFound();
+    expect(Contact::withoutGlobalScopes()->findOrFail($contact->id)->name)->toBe('Иван Петров');
+});
+
+it('keeps requiring identity before the first message when the widget asks for contacts', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site, ['contact_form' => ['when' => 'during']]);
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->assertCreated()->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $this->postJson($base.'/messages', ['body' => 'Без формы', 'client_message_id' => (string) Str::uuid()], $headers)->assertForbidden()->assertJsonPath('error.code', 'identity_required');
+    expect(Contact::withoutGlobalScopes()->count())->toBe(0);
+});

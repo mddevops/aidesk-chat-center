@@ -12,6 +12,7 @@ use App\Chat\PhoneNumber;
 use App\Http\Controllers\Controller;
 use App\Models\Attachment;
 use App\Models\Channel;
+use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\ConversationRead;
 use App\Models\Message;
@@ -131,6 +132,30 @@ class OperatorController extends Controller
         [$message, $created] = $action->operator($conversation, $request->user(), MessageData::fromRequest($request, true));
 
         return response()->json(['data' => ChatPayload::message($message)], $created ? 201 : 200);
+    }
+
+    /** Operator names the visitor or saves a phone the visitor wrote in the chat. */
+    public function contact(Request $request, Conversation $conversation)
+    {
+        Gate::authorize('reply', $conversation);
+        $data = $request->validate(['name' => ['sometimes', 'required', 'string', 'max:150'], 'phone' => ['sometimes', 'nullable', 'string', 'max:50']]);
+        if ($data === []) {
+            throw ValidationException::withMessages(['name' => 'Нечего сохранять.']);
+        }
+        $changes = [];
+        if (isset($data['name'])) {
+            $changes['name'] = trim($data['name']);
+        }
+        if (array_key_exists('phone', $data)) {
+            $changes['phone'] = filled($data['phone']) ? PhoneNumber::normalize($data['phone']) : null;
+        }
+        DB::transaction(function () use ($conversation, $changes) {
+            Organization::whereKey($conversation->organization_id)->lockForUpdate()->firstOrFail();
+            $locked = Conversation::whereKey($conversation->id)->lockForUpdate()->firstOrFail();
+            Contact::whereKey($locked->contact_id)->lockForUpdate()->firstOrFail()->update($changes);
+        }, 3);
+
+        return response()->json(['data' => ConversationPayload::make($conversation->fresh()->load(['contact', 'channel', 'assignedUser', 'department', 'latestMessage', 'rating', 'visitorSession.visitor']), $request->user(), true)]);
     }
 
     public function read(Request $request, Conversation $conversation)

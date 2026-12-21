@@ -1,5 +1,7 @@
 import {useState, type ReactNode} from 'react';
-import {Check, Copy, ExternalLink, Mail, Monitor, Phone, Search, Smartphone, Tablet, X} from 'lucide-react';
+import {Check, Copy, ExternalLink, Mail, Monitor, Pencil, Phone, Search, Smartphone, Tablet, X} from 'lucide-react';
+import {api} from '@/lib/api';
+import {Input} from '@/components/ui/input';
 import {Accordion, AccordionContent, AccordionItem, AccordionTrigger} from '@/components/ui/accordion';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
@@ -38,30 +40,48 @@ function VisitInfo({visit}: {visit: Visit}) {
 }
 
 /** Read-only client panel. Commands live in the conversation header; the history of changes lives in the thread. */
-export function ClientCard({conversation, onSearch, onClose}: {conversation: Conversation; onSearch: (phone: string) => void; onClose: () => void}) {
+export function ClientCard({conversation, onSearch, onContact, onClose}: {conversation: Conversation; onSearch: (query: string) => void; onContact: (conversation: Conversation) => void; onClose: () => void}) {
     const [copied, setCopied] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [name, setName] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState('');
     const {contact, channel, visit} = conversation;
-    const copy = async () => {try {await navigator.clipboard.writeText(contact.phone); setCopied(true); window.setTimeout(() => setCopied(false), 1500);} catch { /* Clipboard is unavailable in insecure contexts. */}};
+    const phone = contact.phone;
+    const rename = async () => {
+        const next = name.trim();
+        if (!next || next === contact.name) {setEditing(false); return;}
+        setBusy(true); setProblem('');
+        try {onContact((await api<{data: Conversation}>(`/api/v1/conversations/${conversation.id}/contact`, {method: 'PATCH', body: {name: next}})).data); setEditing(false);}
+        catch (error) {setProblem((error as Error).message);}
+        finally {setBusy(false);}
+    };
+    const copy = async () => {if (!phone) return; try {await navigator.clipboard.writeText(phone); setCopied(true); window.setTimeout(() => setCopied(false), 1500);} catch { /* Clipboard is unavailable in insecure contexts. */}};
     return <aside className="bg-card h-full" aria-label="Карточка клиента">
         <ScrollArea className="h-full" viewportClassName="px-5 py-5">
             <div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-semibold">Информация</h2><Button variant="ghost" size="icon" aria-label="Закрыть карточку клиента" className="-mr-2 size-8 xl:hidden" onClick={onClose}><X/></Button></div>
             <div className="flex flex-col items-center text-center">
                 <ContactAvatar name={contact.name} seed={conversation.avatar_seed} kind={channel.kind} size="lg"/>
-                <h3 className="mt-3 text-base font-semibold break-words">{contact.name}</h3>
+                {editing
+                    ? <form className="mt-3 flex w-full items-center gap-1" onSubmit={event => {event.preventDefault(); void rename();}}><Input autoFocus aria-label="Имя клиента" maxLength={150} value={name} onChange={event => setName(event.target.value)} onKeyDown={event => {if (event.key === 'Escape') {event.stopPropagation(); setEditing(false);}}}/><Button type="submit" size="icon" className="size-8 shrink-0" aria-label="Сохранить имя" disabled={busy}><Check/></Button><Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Отмена" onClick={() => setEditing(false)}><X/></Button></form>
+                    : <div className="mt-3 flex max-w-full items-center gap-1"><h3 className="text-base font-semibold break-words">{contact.name}</h3>{conversation.permissions.reply && <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0" aria-label="Изменить имя клиента" onClick={() => {setName(contact.name); setProblem(''); setEditing(true);}}><Pencil/></Button>}</div>}
+                {problem && <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">{problem}</p>}
                 <p className="text-muted-foreground mt-0.5 text-xs">{channelMeta(channel.kind).label} · контакт №{contact.id}</p>
-                <div className="mt-4 flex w-full gap-2">
-                    <Button asChild variant="outline" size="sm" className="min-w-0 flex-1"><a href={`tel:${contact.phone}`} aria-label={`Позвонить ${contact.phone}`}><Phone/><span className="truncate">{contact.phone}</span></a></Button>
-                    <Button variant="outline" size="icon" className="size-8 shrink-0" aria-label={copied ? 'Телефон скопирован' : 'Скопировать телефон'} onClick={() => void copy()}>{copied ? <Check className="text-emerald-600"/> : <Copy/>}</Button>
-                </div>
+                {phone
+                    ? <div className="mt-4 flex w-full gap-2">
+                        <Button asChild variant="outline" size="sm" className="min-w-0 flex-1"><a href={`tel:${phone}`} aria-label={`Позвонить ${phone}`}><Phone/><span className="truncate">{phone}</span></a></Button>
+                        <Button variant="outline" size="icon" className="size-8 shrink-0" aria-label={copied ? 'Телефон скопирован' : 'Скопировать телефон'} onClick={() => void copy()}>{copied ? <Check className="text-emerald-600"/> : <Copy/>}</Button>
+                    </div>
+                    : <p className="text-muted-foreground mt-3 text-xs">Телефон не указан. Если клиент напишет номер в чат, нажмите на него и выберите «Сохранить в контакты».</p>}
             </div>
             <Accordion type="multiple" defaultValue={['contact', 'dialog', 'visit']} className="mt-4">
                 <AccordionItem value="contact"><AccordionTrigger>Контакт</AccordionTrigger><AccordionContent>
                     <dl>
-                        <Row label="Телефон"><a href={`tel:${contact.phone}`} className="hover:text-primary">{contact.phone}</a></Row>
+                        <Row label="Телефон">{phone ? <a href={`tel:${phone}`} className="hover:text-primary">{phone}</a> : <span className="text-muted-foreground">Не указан</span>}</Row>
                         {contact.email && <Row label="E-mail"><a href={`mailto:${contact.email}`} className="hover:text-primary inline-flex items-center gap-1 break-all"><Mail className="text-muted-foreground size-3.5 shrink-0"/>{contact.email}</a></Row>}
                         {conversation.rating && <Row label="Оценка">{conversation.rating.score} из {conversation.rating.scale}{conversation.rating.comment && <span className="text-muted-foreground mt-1 block text-xs">{conversation.rating.comment}</span>}</Row>}
                     </dl>
-                    <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => onSearch(contact.phone)}><Search/>История обращений</Button>
+                    <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => onSearch(phone ?? contact.name)}><Search/>История обращений</Button>
                 </AccordionContent></AccordionItem>
                 <AccordionItem value="dialog"><AccordionTrigger>Диалог</AccordionTrigger><AccordionContent>
                     <dl>

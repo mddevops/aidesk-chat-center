@@ -109,8 +109,10 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const dark = isDark(c.design.font.theme, systemDark);
     const fields = c.contact_form.fields.filter(field => field.enabled);
     const consentItems = c.consents.enabled ? c.consents.items : [];
-    const showForm = !preview ? (!booting && !identified && (c.contact_form.when === 'before' || askForm)) : previewView === 'contact' || previewView === 'consent';
-    const composerVisible = preview ? true : !booting && (identified || (c.contact_form.when === 'during' && !askForm));
+    // «Не запрашивать»: the visitor writes at once and the server gives them an anonymous contact.
+    const anonymous = c.contact_form.when === 'never';
+    const showForm = !preview ? (!booting && !identified && !anonymous && (c.contact_form.when === 'before' || askForm)) : previewView === 'contact' || previewView === 'consent';
+    const composerVisible = preview ? true : !booting && (identified || anonymous || (c.contact_form.when === 'during' && !askForm));
     const operatorCount = messages.filter(message => message.sender_type !== 'visitor').length;
     const ratingReady = c.rating.enabled && !rated && !ratingDismissed && !preview && (c.rating.logic === 'resolved' ? closed : operatorCount > 0 && messages.length >= c.rating.after_messages);
     const showRating = preview ? previewView === 'rating' : ratingReady;
@@ -247,6 +249,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         if (!payload.body && !payload.attachment_ids.length) return;
         setPending(payload); setFailed(false); setBusy(true); setError(''); setBody(''); setEmojiOpen(false); atBottom.current = true;
         try {
+            await ensureSession();
             const result = await request('/messages', 'POST', payload);
             setMessages(old => [...old.filter(m => m.id !== result.data.id), result.data].sort((a, b) => a.sequence - b.sequence));
             setPending(null); post('aidesk:message_sent'); await recover();
@@ -283,12 +286,12 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     async function send(event?: FormEvent) {
         event?.preventDefault(); if (preview || busy || closed) return;
         const text = pending?.body ?? body;
-        if (!identified) {if (text.trim()) {setQueued(text.trim()); setAskForm(true); setBody('');} return;}
+        if (!identified && !anonymous) {if (text.trim()) {setQueued(text.trim()); setAskForm(true); setBody('');} return;}
         await sendText(text);
     }
     function quick(text: string) {
         if (preview) return;
-        if (!identified) {setQueued(text); setAskForm(true); return;}
+        if (!identified && !anonymous) {setQueued(text); setAskForm(true); return;}
         void sendText(text);
     }
     async function rate() {

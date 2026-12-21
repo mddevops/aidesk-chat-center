@@ -3,7 +3,7 @@ export type Conversation = {
     id: number; public_id: string; status: 'pending' | 'open' | 'closed'; version: number;
     assigned_user_id: number | null; department_id: number | null; last_sequence: number;
     last_message_at: string | null; last_read_sequence: number; unread_count: number;
-    contact: Entry & {phone: string; email: string | null}; rating: {scale: number; score: number; comment: string | null} | null; channel: Entry & {kind: string};
+    contact: Entry & {phone: string | null; email: string | null}; rating: {scale: number; score: number; comment: string | null} | null; channel: Entry & {kind: string};
     assigned_user: Entry | null; department: Entry | null; preview: string; preview_kind: string | null;
     permissions: {reply: boolean; read: boolean; accept: boolean; assign: boolean; transition: boolean};
     last_sender: 'visitor' | 'operator' | null; created_at: string | null; visit: Visit | null; avatar_seed: string;

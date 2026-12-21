@@ -46,7 +46,7 @@ class SendChannelNotification implements ShouldQueue
             $notifications = $config['notifications'];
             $messages = Message::where('conversation_id', $conversation->id)->where('kind', 'message')->orderBy('sequence')->limit(500)->get();
             $zone = $notifications['timezone'];
-            $header = 'Клиент: '.$conversation->contact->name."\nТелефон: ".$conversation->contact->phone.($conversation->contact->email ? "\nE-mail: ".$conversation->contact->email : '');
+            $header = 'Клиент: '.$conversation->contact->name.($conversation->contact->phone ? "\nТелефон: ".$conversation->contact->phone : '').($conversation->contact->email ? "\nE-mail: ".$conversation->contact->email : '');
             if ($this->kind === 'new') {
                 $online = Presence::onlineCount($this->organizationId, $config['operators']['user_ids']);
                 if ($online === 0 && $notifications['offline_emails']) {

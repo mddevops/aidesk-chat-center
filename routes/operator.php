@@ -37,6 +37,7 @@ Route::prefix('api/v1')->middleware(['auth', 'tenant', 'throttle:operator-api'])
     Route::get('/conversations/{conversation}', [OperatorController::class, 'show']);
     Route::get('/conversations/{conversation}/messages', [OperatorController::class, 'messages']);
     Route::post('/conversations/{conversation}/messages', [OperatorController::class, 'send']);
+    Route::patch('/conversations/{conversation}/contact', [OperatorController::class, 'contact']);
     Route::post('/conversations/{conversation}/read', [OperatorController::class, 'read']);
     Route::post('/attachments', [OperatorController::class, 'upload'])->middleware('throttle:chat-uploads');
     Route::get('/attachments/{attachment}', [OperatorController::class, 'download']);

@@ -215,15 +215,16 @@ export function AutoActionsSection({draft, edit, defaultRules}: SectionProps & {
 export function ContactFormSection({draft, edit}: SectionProps) {
     const form = draft.contact_form;
     const move = (index: number, delta: number) => edit(d => {const fields = d.contact_form.fields; const [item] = fields.splice(index, 1); fields.splice(index + delta, 0, item);});
-    return <Section title="Форма контактов" description="Контакты нужны, чтобы продолжить разговор вне чата. Сервер не принимает обращение без имени и телефона. Лучше всего конверсию даёт запрос после первого сообщения: сначала посетитель видит приветствие и быстрые ответы, а форма «Представьтесь, пожалуйста» появляется, когда он что-то написал.">
+    return <Section title="Форма контактов" description="Контакты нужны, чтобы продолжить разговор вне чата. Меньше всего посетителей отпугивает чат без формы: человек сразу пишет, а оператор получает номер, когда клиент сам его назовёт. Если форма нужна, лучше запрашивать её после первого сообщения.">
         <div className="grid gap-3"><Label>Когда запрашивать</Label>
-            <RadioGroup value={form.when} onValueChange={value => edit(d => {d.contact_form.when = value as 'before' | 'during';})}>
-                <div className="flex items-center gap-2"><RadioGroupItem id="when-during" value="during"/><Label htmlFor="when-during" className="font-normal">После первого сообщения посетителя (рекомендуется)</Label></div>
-                <div className="flex items-center gap-2"><RadioGroupItem id="when-before" value="before"/><Label htmlFor="when-before" className="font-normal">Сразу при открытии чата</Label></div>
-                <div className="flex items-center gap-2 opacity-60"><RadioGroupItem id="when-never" value="never" disabled/><Label htmlFor="when-never" className="font-normal">Не запрашивать — недоступно: нужна идентификация клиента</Label></div>
+            <RadioGroup value={form.when} onValueChange={value => edit(d => {d.contact_form.when = value as 'never' | 'before' | 'during';})}>
+                <div className="flex items-start gap-2"><RadioGroupItem id="when-never" value="never" className="mt-0.5"/><Label htmlFor="when-never" className="grid gap-0.5 font-normal"><span>Не запрашивать (по умолчанию)</span><span className="text-muted-foreground text-xs">Посетитель сразу пишет сообщение, форма и согласия не показываются. В диалоге он будет «Посетитель №…», оператор может задать имя сам. Если клиент напишет номер в чат, на нём можно нажать и сохранить номер в контакты.</span></Label></div>
+                <div className="flex items-start gap-2"><RadioGroupItem id="when-during" value="during" className="mt-0.5"/><Label htmlFor="when-during" className="font-normal">Запрашивать после первого сообщения посетителя</Label></div>
+                <div className="flex items-start gap-2"><RadioGroupItem id="when-before" value="before" className="mt-0.5"/><Label htmlFor="when-before" className="font-normal">Запрашивать сразу при открытии чата</Label></div>
                 <div className="flex items-center gap-2 opacity-60"><RadioGroupItem id="when-social" value="social" disabled/><Label htmlFor="when-social" className="font-normal">Через соцсети — недоступно: интеграции не подключены</Label></div>
             </RadioGroup></div>
         <Group title="Поля формы">
+            {form.when === 'never' && <p className="text-muted-foreground text-xs">Форма не показывается. Поля пригодятся, если выбрать один из вариантов запроса контактов.</p>}
             <div className="overflow-hidden rounded-lg border"><div className="text-muted-foreground bg-muted/40 grid grid-cols-[2rem_1fr_5rem_6rem_4.5rem] items-center gap-2 px-3 py-2 text-xs"><span/><span>Поле</span><span>Тип</span><span>Обязательно</span><span/></div>
                 {form.fields.map((field, index) => {
                     const locked = field.key !== 'email', typeLabel = {name: 'имя', phone: 'телефон', email: 'email'}[field.key];

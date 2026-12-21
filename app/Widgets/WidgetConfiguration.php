@@ -2,6 +2,8 @@
 
 namespace App\Widgets;
 
+use App\Models\Widget;
+use App\Models\WidgetVersion;
 use App\Tenancy\TenantContext;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
@@ -70,7 +72,7 @@ class WidgetConfiguration
                 ],
             ],
             'auto_actions' => ['rules' => self::defaultRules()],
-            'contact_form' => ['when' => 'during', 'fields' => [
+            'contact_form' => ['when' => 'never', 'fields' => [
                 ['key' => 'name', 'label' => 'Ваше имя', 'enabled' => true, 'required' => true],
                 ['key' => 'phone', 'label' => 'Ваш телефон', 'enabled' => true, 'required' => true],
                 ['key' => 'email', 'label' => 'Ваш e-mail', 'enabled' => false, 'required' => false],
@@ -221,7 +223,7 @@ class WidgetConfiguration
             'auto_actions.rules.*.conditions.*.type' => ['required', Rule::in(array_keys(self::CONDITIONS))],
             'auto_actions.rules.*.action.type' => ['required', Rule::in(self::ACTIONS)],
             'auto_actions.rules.*.action.title' => ['nullable', 'string', 'max:60'], 'auto_actions.rules.*.action.text' => ['nullable', 'string', 'max:500'],
-            'contact_form.when' => ['required', Rule::in(['before', 'during'])],
+            'contact_form.when' => ['required', Rule::in(['never', 'before', 'during'])],
             'contact_form.fields' => ['required', 'array', 'size:3'], 'contact_form.fields.*.key' => ['required', Rule::in(['name', 'phone', 'email']), 'distinct'],
             'contact_form.fields.*.label' => ['required', 'string', 'max:60'], 'contact_form.fields.*.enabled' => ['required', 'boolean'], 'contact_form.fields.*.required' => ['required', 'boolean'],
             'consents.enabled' => ['required', 'boolean'], 'consents.items' => ['present', 'array', 'max:'.self::MAX_CONSENTS],
@@ -351,7 +353,7 @@ class WidgetConfiguration
             }
         }
         $fields = collect($input['contact_form']['fields'] ?? [])->keyBy('key');
-        foreach (['name', 'phone'] as $key) {
+        foreach (($input['contact_form']['when'] ?? '') === 'never' ? [] : ['name', 'phone'] as $key) {
             if (! ($fields[$key]['enabled'] ?? false) || ! ($fields[$key]['required'] ?? false)) {
                 $validator->errors()->add('contact_form.fields', 'Имя и телефон обязательны: без них сервер не принимает обращение.');
             }
@@ -404,6 +406,14 @@ class WidgetConfiguration
         $configuration['auto_actions']['rules'] = array_values($configuration['auto_actions']['rules']);
 
         return $configuration;
+    }
+
+    /** Published configuration of the channel, or null while nothing is published. */
+    public static function published(int $channelId): ?array
+    {
+        $widget = Widget::where('channel_id', $channelId)->whereNotNull('published_version')->first();
+
+        return $widget ? self::normalize(WidgetVersion::where('widget_id', $widget->id)->where('version', $widget->published_version)->firstOrFail()->configuration) : null;
     }
 
     public static function captchaSecret(array $stored): ?string
