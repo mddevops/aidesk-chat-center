@@ -10,5 +10,5 @@ return [
     'visit_gap_minutes' => 30,
     'visitor_retention_days' => 90,
     // MaxMind-format city database (DB-IP Lite, CC BY 4.0). Missing file simply disables geography.
-    'geoip_path' => env('GEOIP_DATABASE_PATH', storage_path('app/geoip/dbip-city-lite.mmdb')),
+    'geoip_path' => env('GEOIP_DATABASE_PATH') ?: storage_path('app/geoip/dbip-city-lite.mmdb'),
 ];

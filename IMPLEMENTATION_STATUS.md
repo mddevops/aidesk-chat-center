@@ -217,9 +217,15 @@ pm run build PASS.
 
 - Брендинг Dealershtab «Чат», фон входа, `/` → `/login`, фото профиля (ветка main, коммит развёртывания указан в `git log`).
 - Сервер: Hestia, веб-пользователь `user`, каталог `/home/user/web/chat.dealershtab.ru/public_html` (docroot `public`), PHP 8.4-FPM, Let's Encrypt, принудительный HTTPS.
-- БД MariaDB `user_chat` (создана через Hestia). Redis на сервере нет: `SESSION_DRIVER/CACHE_STORE/QUEUE_CONNECTION=database`. Секреты только в `.env` на сервере (не в git).
+- БД MariaDB `user_chat` (создана через Hestia). Redis 8 (127.0.0.1, пароль, AOF, noeviction) установлен 21.12.2026: `SESSION_DRIVER/CACHE_STORE/QUEUE_CONNECTION=redis` (predis), воркер `queue:work redis`. Секреты только в `.env` на сервере (не в git).
 - systemd (Restart=always, автозапуск): `dealershtab-chat-reverb` (127.0.0.1:8091, nginx проксирует `/app/` на WSS), `dealershtab-chat-queue`. Планировщик — cron пользователя `user` (`schedule:run` каждую минуту, с `-d disable_functions=exec,system,passthru,shell_exec,popen`, иначе pcntl отключён).
 - Проверено: HTTP→HTTPS, `/login`, вход владельца, `/inbox`, `/settings/messenger`, `/sdk/aidesk.js`, WSS-handshake Reverb (101), валидный сертификат.
 - НЕ проверено на проде: полный цикл виджет → Inbox → ответ (нужны виджет и сайт); handshake Reverb не равен работающему чату.
 - Обновление: `git archive main` → `/tmp` → распаковка в каталог, `composer install --no-dev -o`, `npm ci && npm run build`, `php artisan migrate --force`, `optimize`, `systemctl restart dealershtab-chat-queue dealershtab-chat-reverb`.
 - Следующий шаг: создать виджет для сайта, проверить цикл в реальном браузере, настроить резервное копирование БД и `aidesk:geoip-update`; решить вопрос Redis.
+
+## Обновление 21.12.2026: CAPTCHA, GeoIP, Redis
+
+- Выключенная CAPTCHA не блокирует сохранение виджета: автозаполненные браузером значения (email/пароль) в полях ключей очищаются; при включённой — понятная ошибка на русском. Поля ключей получили autocomplete=off/new-password.
+- GeoIP (DB-IP Lite City) установлен на проде. Россия — страна, регион и город по-русски (`RussianGeo`; неизвестные населённые пункты остаются как в базе), другие страны — только страна. Миграция `visitors.region`. Ежемесячное обновление — scheduler. `GEOIP_DATABASE_PATH` пустой теперь означает путь по умолчанию.
+- Проверки: Pest 99 passed, Pint, `npm run build`; прод: вход, /inbox, /visitors, /settings/messenger, WSS 101, кэш/очередь через Redis.
