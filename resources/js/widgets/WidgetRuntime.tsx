@@ -2,6 +2,7 @@ import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPropertie
 import {ArrowUp, Frown, Meh, Smile, Star, ThumbsDown, ThumbsUp} from 'lucide-react';
 import {visitorEcho} from './realtime';
 import {EMOJI} from './emoji';
+import {renderConsent} from './consent';
 import {isDark, rootVars, STATIC_CSS} from './theme';
 import type {WidgetConfig} from './types';
 
@@ -75,8 +76,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const [body, setBody] = useState('');
     const [values, setValues] = useState({name: '', phone: '', email: ''});
     const [department, setDepartment] = useState('');
-    const [consent, setConsent] = useState(false);
-    const [marketing, setMarketing] = useState(false);
+    const [accepted, setAccepted] = useState<Record<string, boolean>>({});
     const [askForm, setAskForm] = useState(false);
     const [queued, setQueued] = useState<string | null>(null);
     const [error, setError] = useState('');
@@ -106,6 +106,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const endpoint = '/widget/v1/channels/' + channel;
     const dark = isDark(c.design.font.theme, systemDark);
     const fields = c.contact_form.fields.filter(field => field.enabled);
+    const consentItems = c.consents.enabled ? c.consents.items : [];
     const showForm = !preview ? (!booting && !identified && (c.contact_form.when === 'before' || askForm)) : previewView === 'contact' || previewView === 'consent';
     const composerVisible = preview ? true : !booting && (identified || (c.contact_form.when === 'during' && !askForm));
     const operatorCount = messages.filter(message => message.sender_type !== 'visitor').length;
@@ -262,7 +263,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
                 await loadRecaptcha(c.captcha.site_key);
                 captcha = await new Promise<string>((resolve, reject) => window.grecaptcha!.ready(() => window.grecaptcha!.execute(c.captcha.site_key, {action: 'identify'}).then(resolve, reject)));
             }
-            await request('/identify', 'POST', {name: values.name, phone: values.phone, ...(fields.some(f => f.key === 'email') ? {email: values.email || null} : {}), department_id: department ? Number(department) : null, consent, consent_version: 'contact-v1', marketing_consent: c.consents.mailing.enabled ? marketing : undefined, captcha_token: captcha});
+            await request('/identify', 'POST', {name: values.name, phone: values.phone, ...(fields.some(f => f.key === 'email') ? {email: values.email || null} : {}), department_id: department ? Number(department) : null, consent: consentItems.every(item => !item.required || accepted[item.id]), consents_accepted: consentItems.filter(item => accepted[item.id]).map(item => item.id), consent_version: 'contact-v1', captcha_token: captcha});
             setIdentified(true); setAskForm(false);
             if (queued) {const text = queued; setQueued(null); await sendText(text);}
         } catch (e) {setError(e instanceof Error ? e.message : 'Не удалось сохранить контакт.');}
@@ -306,7 +307,6 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const replier = [...messages].reverse().find(m => m.sender_type === 'operator' && m.kind === 'message' && m.operator_name);
     const agentCard = c.options.show_agent === false ? null : preview ? (online ? {name: 'Мария', avatar_url: '/images/avatars/operators/female/female_01.webp'} : null)
         : replier ? {name: replier.operator_name!, avatar_url: replier.operator_avatar_url ?? null} : online ? agent : null;
-    const consentLabel = <>Я даю <a href={c.consent_url || '#'} target="_blank" rel="noopener noreferrer">согласие</a> на обработку персональных данных</>;
     const quickItems = c.buttons.enabled && !shown.length && !queued ? c.buttons.items.filter(Boolean) : [];
 
     return <section className={`aw-root aw-win${dark ? ' aw-dark' : ''}${mobile ? ' aw-flat' : ''}`} style={vars} aria-label="Чат с оператором">
@@ -337,7 +337,8 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             </div>)}</div>
             {notes.map(text => <p key={text} className="aw-sys">{text}</p>)}
             {queued && <div className="aw-row aw-me"><div className="aw-bubble-msg">{queued}</div></div>}
-            {showForm && <Card title={c.contact_form.when === 'before' || preview ? 'Представьтесь, пожалуйста' : 'Оставьте контакты, чтобы мы могли ответить'}><form onSubmit={identify} aria-label="Контакты">
+            {showForm && <Card title="Представьтесь, пожалуйста"><form onSubmit={identify} aria-label="Контакты">
+                <p className="aw-note" style={{margin: '0 0 12px'}}>{queued ? 'Ваше сообщение отправится сразу после этого шага.' : 'Чтобы оператор мог вам ответить.'}</p>
                 {fields.map(field => field.key === 'phone'
                     ? <label className="aw-field" key={field.key}><span>{field.label}{field.required ? ' *' : ''}</span>
                         <em className="aw-mask" aria-hidden="true"><i>{values.phone}</i>{PHONE_MASK.slice(values.phone.length)}</em>
@@ -345,8 +346,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
                     : <label className="aw-field" key={field.key}><span>{field.label}{field.required ? ' *' : ''}</span>
                         <input name={field.key} type={field.key === 'email' ? 'email' : 'text'} required={field.required} maxLength={field.key === 'name' ? 150 : 254} autoComplete={field.key} value={values[field.key]} onChange={e => setValues(old => ({...old, [field.key]: e.target.value}))}/></label>)}
                 {(c.departments?.length || 0) > 0 && <label className="aw-field"><span>Отдел</span><select required value={department} onChange={e => setDepartment(e.target.value)}><option value="">Выберите отдел</option>{c.departments!.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
-                <label className="aw-check"><input type="checkbox" required checked={consent} onChange={e => setConsent(e.target.checked)}/><span>{consentLabel}</span></label>
-                {c.consents.mailing.enabled && <label className="aw-check"><input type="checkbox" checked={marketing} onChange={e => setMarketing(e.target.checked)}/><span>Я даю <a href={c.consents.mailing.url || '#'} target="_blank" rel="noopener noreferrer">согласие</a> на получение рекламных и информационных рассылок</span></label>}
+                {consentItems.map(item => <label className="aw-check" key={item.id}><input type="checkbox" required={item.required} checked={!!accepted[item.id]} onChange={e => setAccepted(old => ({...old, [item.id]: e.target.checked}))}/><span>{renderConsent(item.text, c.consent_url)}</span></label>)}
                 <button className="aw-btn" disabled={busy && !preview}>Продолжить</button>
                 {c.captcha.enabled && <p className="aw-note" style={{marginTop: 8}}>Защищено reCAPTCHA</p>}
             </form></Card>}

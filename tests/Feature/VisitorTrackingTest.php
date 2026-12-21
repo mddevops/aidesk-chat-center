@@ -96,7 +96,7 @@ it('links a chat session to the visitor and shows the source on the conversation
     $this->postJson($base.'/visits', ['key' => KEY, 'url' => 'https://dealer.example/', 'landing_url' => 'https://dealer.example/?utm_source=avito', 'referrer' => ''])->assertNoContent();
     $token = $this->postJson($base.'/sessions', ['visitor_key' => KEY, 'landing_url' => 'https://dealer.example/'])->assertCreated()->json('data.credential');
     $this->withHeader('Authorization', 'Bearer '.$token);
-    $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consent_version' => 'contact-v1'])->assertOk();
+    $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1'])->assertOk();
     chatSend($this, $base)->assertCreated();
     $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
 

@@ -34,7 +34,7 @@ function chatBrowser($test, Channel $channel, bool $identify = true): array
     $token = $result->json('data.credential');
     $test->withHeader('Authorization', 'Bearer '.$token);
     if ($identify) {
-        $test->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consent_version' => 'contact-v1'])->assertOk();
+        $test->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1'])->assertOk();
     }
 
     return [$base, $token, $result->json('data.session_id')];

@@ -1,3 +1,5 @@
+/** A checkbox under the contact form; the text may contain links written as [words](https://address) or [words](standard). */
+export type ConsentItem = {id: string; required: boolean; text: string};
 export type Condition = {type: string; op: string; value: string | number | null};
 export type Rule = {id: string; name: string; enabled: boolean; match: 'all' | 'any'; conditions: Condition[]; action: {type: 'invite_message' | 'offline_invite' | 'hide_label' | 'system_message'; title: string; text: string}};
 export type Position = 'bottom_left' | 'bottom_center' | 'bottom_right' | 'side_bottom_right' | 'side_center_right' | 'side_bottom_left' | 'side_center_left';
@@ -32,7 +34,7 @@ export type WidgetConfig = {
     };
     auto_actions: {rules: Rule[]};
     contact_form: {when: 'before' | 'during'; fields: FormField[]};
-    consents: {personal: {type: 'standard' | 'custom'; company: string; address: string; url: string | null}; mailing: {enabled: boolean; url: string | null}};
+    consents: {enabled: boolean; items: ConsentItem[]; personal: {company: string; address: string}};
     captcha: {enabled: boolean; site_key: string; threshold?: number; secret_set?: boolean; secret_key?: string};
     online?: boolean;
     /** The consultant shown in the window header while operators are online: first name and photo only. */

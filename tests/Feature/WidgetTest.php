@@ -64,7 +64,7 @@ function widgetVisitor($test, string $base, string $origin, array $extra = []): 
 {
     $token = $test->postJson($base.'/sessions', [], ['Origin' => $origin])->assertCreated()->json('data.credential');
     $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $origin];
-    $test->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consent_version' => 'contact-v1', ...$extra], $headers);
+    $test->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1', ...$extra], $headers);
 
     return $headers;
 }
@@ -101,7 +101,7 @@ it('isolates widget management and public origins and prevents unsafe configurat
     $this->getJson('/api/v1/widgets/'.$widget['id'])->assertForbidden();
     $config = widgetConfig([
         'design' => ['color' => ['from' => 'red;position:fixed'], 'font' => ['family' => 'Comic Sans']],
-        'consents' => ['personal' => ['url' => 'http://insecure.example']],
+        'consents' => ['items' => [['id' => 'personal', 'required' => true, 'text' => 'Я даю [согласие](http://insecure.example) на обработку']]],
         'buttons' => ['items' => [Str::repeat('я', 32)]],
         'captcha' => ['enabled' => true, 'site_key' => '"><script>', 'secret_key' => 'secret-key_456'],
         'notifications' => ['log_emails' => ['not-an-email']],
@@ -109,7 +109,7 @@ it('isolates widget management and public origins and prevents unsafe configurat
         'department_ids' => [999999],
     ]);
     $this->actingAs($owner)->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => $config])->assertUnprocessable()
-        ->assertJsonValidationErrors(['design.color.from', 'design.font.family', 'consents.personal.url', 'buttons.items.0', 'captcha.site_key', 'notifications.log_emails.0', 'operators.user_ids.0', 'department_ids.0']);
+        ->assertJsonValidationErrors(['design.color.from', 'design.font.family', 'consents.items.0.text', 'buttons.items.0', 'captcha.site_key', 'notifications.log_emails.0', 'operators.user_ids.0', 'department_ids.0']);
     $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => widgetConfig()])->assertOk();
     $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 2])->assertOk();
     $url = '/widget/v1/channels/'.$widget['channel_public_id'];
@@ -128,7 +128,7 @@ it('validates department choices against the published tenant configuration befo
     $this->getJson($base.'/configuration')->assertJsonPath('data.configuration.departments.0.name', 'Продажи');
     $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
     $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
-    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consent_version' => 'contact-v1'];
+    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1'];
     $this->postJson($base.'/identify', $identity, $headers)->assertUnprocessable();
     $this->postJson($base.'/identify', [...$identity, 'department_id' => $otherDepartment->id], $headers)->assertUnprocessable();
     expect(Contact::withoutGlobalScopes()->count())->toBe(0);
@@ -147,8 +147,7 @@ it('upgrades legacy flat configurations and keeps defaults for missing groups', 
     expect($config['design']['color'])->toBe(['mode' => 'solid', 'from' => '#112233', 'to' => '#112233'])
         ->and($config['design']['texts']['greeting'])->toBe('Привет!')
         ->and($config['buttons'])->toBe(['enabled' => true, 'items' => ['Цена', 'Тест-драйв']])
-        ->and($config['consents']['personal']['type'])->toBe('custom')
-        ->and($config['consents']['personal']['url'])->toBe('https://legacy.example/privacy')
+        ->and($config['consents']['items'])->toBe([['id' => 'personal', 'required' => true, 'text' => 'Я даю [согласие](https://legacy.example/privacy) на обработку персональных данных']])
         ->and($config['rating']['scale'])->toBe(2)
         ->and($config['auto_actions']['rules'])->toHaveCount(3)
         ->and($config['contact_form']['fields'][1]['label'])->toBe('Ваш телефон');
@@ -217,7 +216,7 @@ it('requires a passing captcha score before the first contact is created', funct
     [, $base] = widgetPublished($this, $owner, $site, ['captcha' => ['enabled' => true, 'site_key' => 'site-key', 'secret_key' => 'server-secret', 'threshold' => 0.6]]);
     $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
     $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
-    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consent_version' => 'contact-v1'];
+    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1'];
     Http::fake(['www.google.com/recaptcha/api/siteverify' => Http::sequence()
         ->push(['success' => true, 'score' => 0.2, 'action' => 'identify'])
         ->push(['success' => true, 'score' => 0.9, 'action' => 'other'])
@@ -233,20 +232,20 @@ it('requires a passing captcha score before the first contact is created', funct
 
 it('stores the optional email and the mailing consent according to the published contact form', function () {
     [$owner, $site] = widgetOwner();
-    [, $base] = widgetPublished($this, $owner, $site, ['consents' => ['mailing' => ['enabled' => true, 'url' => 'https://dealer.example/mailing']]]);
+    [, $base] = widgetPublished($this, $owner, $site, ['consents' => ['items' => [1 => ['id' => 'mailing', 'required' => false, 'text' => 'Хочу получать [рассылку](https://dealer.example/mailing)']]]]);
     // The email field is disabled in the defaults: the server rejects it.
     $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
     $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
-    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consent_version' => 'contact-v1'];
+    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1'];
     $this->postJson($base.'/identify', [...$identity, 'email' => 'ivan@example.com'], $headers)->assertUnprocessable()->assertJsonValidationErrors(['email']);
     $email = ['key' => 'email', 'label' => 'Ваш e-mail', 'enabled' => true, 'required' => true];
     $fields = WidgetConfiguration::defaults()['contact_form']['fields'];
     $fields[2] = $email;
-    [, $base] = widgetPublished($this, $owner, $site, ['contact_form' => ['fields' => $fields], 'consents' => ['mailing' => ['enabled' => true, 'url' => 'https://dealer.example/mailing']]]);
+    [, $base] = widgetPublished($this, $owner, $site, ['contact_form' => ['fields' => $fields], ...['consents' => ['items' => [1 => ['id' => 'mailing', 'required' => false, 'text' => 'Хочу получать [рассылку](https://dealer.example/mailing)']]]]]);
     $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
     $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
     $this->postJson($base.'/identify', $identity, $headers)->assertUnprocessable()->assertJsonValidationErrors(['email']);
-    $this->postJson($base.'/identify', [...$identity, 'email' => 'Ivan@Example.com', 'marketing_consent' => true], $headers)->assertOk();
+    $this->postJson($base.'/identify', [...$identity, 'email' => 'Ivan@Example.com', 'consents_accepted' => ['personal', 'mailing']], $headers)->assertOk();
     $contact = Contact::withoutGlobalScopes()->firstOrFail();
     expect($contact->email)->toBe('ivan@example.com')->and(VisitorSession::withoutGlobalScopes()->whereNotNull('contact_id')->firstOrFail()->marketing_consent_at)->not->toBeNull();
     // An identical retry is idempotent; a different email is locked out.
@@ -398,4 +397,44 @@ it('shows one online operator in the widget with first name and photo only, and 
     [$other, $otherSite] = widgetOwner();
     [, $hidden] = widgetPublished($this, $other, $otherSite, ['options' => ['show_agent' => false]]);
     $this->getJson($hidden.'/configuration')->assertJsonPath('data.configuration.agent', null);
+});
+
+it('asks for as many consent checkboxes as configured, enforces the required ones and keeps the accepted wording', function () {
+    [$owner, $site] = widgetOwner();
+    $items = [
+        ['id' => 'personal', 'required' => true, 'text' => 'Даю согласие на обработку [персональных данных](standard)'],
+        ['id' => 'terms', 'required' => true, 'text' => 'Согласен с [политикой конфиденциальности](https://dealer.example/privacy) и [офертой](https://dealer.example/offer)'],
+        ['id' => 'news', 'required' => false, 'text' => 'Хочу получать новости'],
+    ];
+    [, $base] = widgetPublished($this, $owner, $site, ['consents' => ['items' => $items]]);
+    $public = $this->getJson($base.'/configuration')->assertOk()->json('data.configuration.consents');
+    expect($public['enabled'])->toBeTrue()->and($public['items'])->toHaveCount(3)->and($public['items'][1]['text'])->toContain('https://dealer.example/offer');
+
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $identity = ['name' => 'Иван', 'phone' => '89991234567', 'consent_version' => 'contact-v1'];
+    $this->postJson($base.'/identify', $identity, $headers)->assertUnprocessable()->assertJsonValidationErrors(['consents_accepted']);
+    $this->postJson($base.'/identify', [...$identity, 'consents_accepted' => ['personal', 'news']], $headers)->assertUnprocessable()->assertJsonValidationErrors(['consents_accepted']);
+    $this->postJson($base.'/identify', [...$identity, 'consents_accepted' => ['personal', 'terms', 'unknown']], $headers)->assertOk();
+    $session = VisitorSession::withoutGlobalScopes()->firstOrFail();
+    expect(array_column($session->consents, 'id'))->toBe(['personal', 'terms'])->and($session->consented_at)->not->toBeNull()->and($session->marketing_consent_at)->toBeNull();
+    $this->getJson($base.'/messages', $headers)->assertOk()->assertJsonMissingPath('data.consents');
+});
+
+it('lets the owner switch the confirmation off and rejects malformed consent links', function () {
+    [$owner, $site] = widgetOwner();
+    $widget = $this->actingAs($owner)->postJson('/api/v1/widgets/sites/'.$site->id)->assertOk()->json('data');
+    $bad = fn (array $items) => $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => widgetRevision($this, $widget['id']), 'configuration' => widgetConfig(['consents' => ['items' => $items]])]);
+    $bad([['id' => 'a', 'required' => true, 'text' => 'Согласен с [условиями](example.com/terms)']])->assertUnprocessable()->assertJsonValidationErrors(['consents.items.0.text']);
+    $bad([['id' => 'a', 'required' => true, 'text' => 'Согласен с [условиями](javascript:alert)']])->assertUnprocessable()->assertJsonValidationErrors(['consents.items.0.text']);
+    $bad([['id' => 'a', 'required' => true, 'text' => 'Ок'], ['id' => 'a', 'required' => false, 'text' => 'Дубль']])->assertUnprocessable()->assertJsonValidationErrors(['consents.items.1.id']);
+    $bad(array_fill(0, 6, ['id' => 'x', 'required' => false, 'text' => 'Много']))->assertUnprocessable()->assertJsonValidationErrors(['consents.items']);
+
+    $off = widgetConfig(['consents' => ['enabled' => false]]);
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => widgetRevision($this, $widget['id']), 'configuration' => $off])->assertOk();
+    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => widgetRevision($this, $widget['id'])])->assertOk();
+    $base = '/widget/v1/channels/'.$widget['channel_public_id'];
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
+    $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '89991234567', 'consent_version' => 'contact-v1'], ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin])->assertOk();
+    expect(VisitorSession::withoutGlobalScopes()->firstOrFail()->consented_at)->toBeNull();
 });

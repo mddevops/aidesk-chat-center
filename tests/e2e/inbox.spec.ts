@@ -52,7 +52,7 @@ test('operator Inbox handles realtime messages, safe retries, notes, files, quic
     const start=await visitor.post(`${base}/sessions`,{data:{landing_url:'https://dealer.example/cars/kia-rio?utm_source=yandex&token=private',referrer:'https://yandex.ru/search/?text=kia'}});expect(start.status()).toBe(201);
     const token=(await start.json()).data.credential;
     const vh={Authorization:`Bearer ${token}`};
-    expect((await visitor.post(`${base}/identify`,{headers:vh,data:{name:clientName,phone:'8 (999) 555-01-23',consent:true,consent_version:'contact-v1'}})).status()).toBe(200);
+    expect((await visitor.post(`${base}/identify`,{headers:vh,data:{name:clientName,phone:'8 (999) 555-01-23',consent:true,consents_accepted:['personal'],consent_version:'contact-v1'}})).status()).toBe(200);
     expect((await visitor.post(`${base}/messages`,{headers:vh,data:{body:'Хочу узнать о наличии автомобиля',client_message_id:crypto.randomUUID()}})).status()).toBe(201);
     const current=(await(await visitor.get(`${base}/conversations/current`,{headers:vh})).json()).data;
     const all=(await(await page.request.get('/api/v1/conversations?q=9995550123')).json()).data;

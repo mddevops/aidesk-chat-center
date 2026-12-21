@@ -36,13 +36,14 @@ test('published iframe SDK exchanges real messages with Inbox and isolates websi
     for(const label of ['Шапка онлайн-чата','Шапка офлайн-чата','Заголовок окна'])await page.getByLabel(label,{exact:true}).fill(title);
     await nav('Кнопки в чате');await page.getByRole('button',{name:'Здравствуйте!',exact:true}).click();
     await nav('Согласия пользователя');await page.getByLabel('Название компании').fill('ООО Тест SDK');await page.getByLabel('Юридический адрес').fill('г. Москва, ул. Проверочная, 1');
+    await nav('Форма контактов');await page.getByRole('radio',{name:'Сразу при открытии чата'}).click();
     await page.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
     await expect(page.getByRole('status').filter({hasText:'Черновик сохранён'})).toBeVisible();
     await page.getByRole('button',{name:'Опубликовать',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Настройки опубликованы'})).toBeVisible();
     expect(sessionRequests).toBe(0);
     await nav('Установка');const code=await page.getByLabel('Код установки').inputValue();const channel=code.match(/data-channel="([^"]+)"/)![1];
     const second=(await(await page.request.post(`/api/v1/widgets/sites/${sites[1]}`,{headers:h})).json()).data;
-    const secondDraft=second.draft;secondDraft.consents.personal.company='ООО Второй сайт';secondDraft.consents.personal.address='г. Москва, ул. Вторая, 2';
+    const secondDraft=second.draft;secondDraft.contact_form.when='before';secondDraft.consents.personal.company='ООО Второй сайт';secondDraft.consents.personal.address='г. Москва, ул. Вторая, 2';
     const saved=(await(await page.request.put(`/api/v1/widgets/${second.id}`,{headers:h,data:{revision:second.revision,configuration:secondDraft}})).json()).data;
     expect((await page.request.post(`/api/v1/widgets/${second.id}/publish`,{headers:h,data:{revision:saved.revision}})).status()).toBe(200);
     await page.screenshot({path:info.outputPath('builder.png'),fullPage:true,animations:'disabled'});

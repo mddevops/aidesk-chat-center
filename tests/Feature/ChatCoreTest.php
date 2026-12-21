@@ -161,7 +161,7 @@ it('revokes sessions, locks identity and authorizes before returning an idempote
     Queue::fake();
     [$org, $owner, $channel] = chatTenant();
     [$base, $token] = chatBrowser($this, $channel);
-    $this->postJson($base.'/identify', ['name' => 'Другой', 'phone' => '+79991234567', 'consent' => true, 'consent_version' => 'contact-v1'])->assertStatus(409);
+    $this->postJson($base.'/identify', ['name' => 'Другой', 'phone' => '+79991234567', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1'])->assertStatus(409);
     chatSend($this, $base)->assertCreated();
     $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
     $payload = ['body' => 'Ответ', 'client_message_id' => (string) Str::uuid()];

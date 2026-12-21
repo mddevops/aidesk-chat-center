@@ -62,20 +62,30 @@ class VisitorController extends Controller
             $phoneError = $error->errors()['phone'][0];
             $phone = '';
         }
-        $validator = validator($request->all(), ['name' => ['required', 'string', 'max:150'], 'phone' => ['required', 'string', 'max:50'], 'consent' => ['required', 'accepted'], 'consent_version' => ['required', Rule::in([config('chat.consent_version')])]]);
+        $widget = Widget::where('channel_id', $request->attributes->get('widget_channel')->id)->first();
+        $published = $widget && $widget->published_version ? WidgetConfiguration::normalize(WidgetVersion::where('widget_id', $widget->id)->where('version', $widget->published_version)->firstOrFail()->configuration) : null;
+        // The published checkboxes decide what must be accepted; without a published widget the single legacy consent applies.
+        $consentItems = $published && $published['consents']['enabled'] ? $published['consents']['items'] : [];
+        $validator = validator($request->all(), ['name' => ['required', 'string', 'max:150'], 'phone' => ['required', 'string', 'max:50'], 'consent_version' => ['required', Rule::in([config('chat.consent_version')])],
+            ...($published ? ['consents_accepted' => ['nullable', 'array', 'max:10'], 'consents_accepted.*' => ['string', 'max:40']] : ['consent' => ['required', 'accepted']])]);
         if ($phoneError) {
             $validator->after(fn ($validator) => $validator->errors()->add('phone', $phoneError));
         }
-        $widget = Widget::where('channel_id', $request->attributes->get('widget_channel')->id)->first();
-        $published = $widget && $widget->published_version ? WidgetConfiguration::normalize(WidgetVersion::where('widget_id', $widget->id)->where('version', $widget->published_version)->firstOrFail()->configuration) : null;
         $emailField = collect($published['contact_form']['fields'] ?? [])->firstWhere('key', 'email');
         $emailRules = ['nullable', 'string', 'email:rfc', 'max:254'];
         if ($emailField && $emailField['enabled'] && $emailField['required']) {
             $emailRules[0] = 'required';
         }
-        $validator->addRules(['department_id' => ['nullable', 'integer'], 'email' => $emailField && $emailField['enabled'] ? $emailRules : ['prohibited'], 'marketing_consent' => ['sometimes', 'boolean'], 'captcha_token' => ['nullable', 'string', 'max:4096']]);
+        $validator->addRules(['department_id' => ['nullable', 'integer'], 'email' => $emailField && $emailField['enabled'] ? $emailRules : ['prohibited'], 'captcha_token' => ['nullable', 'string', 'max:4096']]);
         $data = $validator->validate();
         $data['email'] = isset($data['email']) ? mb_strtolower(trim($data['email'])) : null;
+        $acceptedIds = array_values(array_unique($data['consents_accepted'] ?? []));
+        $missing = array_diff(array_column(array_filter($consentItems, fn ($item) => $item['required']), 'id'), $acceptedIds);
+        if ($missing !== []) {
+            throw ValidationException::withMessages(['consents_accepted' => 'Подтвердите обязательные согласия, чтобы продолжить.']);
+        }
+        // What the visitor actually agreed to is stored as it was worded at that moment.
+        $consentSnapshot = array_values(array_map(fn ($item) => ['id' => $item['id'], 'required' => $item['required'], 'text' => $item['text']], array_filter($consentItems, fn ($item) => in_array($item['id'], $acceptedIds, true))));
         if ($published && ! $request->attributes->get('visitor_session')->contact_id && $published['captcha']['enabled'] && ($secret = WidgetConfiguration::captchaSecret($published))) {
             if (! app(Captcha::class)->passes($secret, (string) ($data['captcha_token'] ?? ''), (float) $published['captcha']['threshold'], $request->ip())) {
                 throw ValidationException::withMessages(['captcha_token' => 'Не удалось подтвердить, что вы не робот. Обновите страницу и повторите.']);
@@ -93,8 +103,9 @@ class VisitorController extends Controller
         if (! empty($data['department_id']) && ! Department::whereKey($data['department_id'])->exists()) {
             throw ValidationException::withMessages(['department_id' => 'Отдел недоступен.']);
         }
-        $marketing = ($published['consents']['mailing']['enabled'] ?? false) && filter_var($data['marketing_consent'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        $session = DB::transaction(function () use ($request, $data, $phone, $marketing) {
+        $marketing = in_array('mailing', array_column($consentSnapshot, 'id'), true);
+        $consented = ! $published || $consentSnapshot !== [];
+        $session = DB::transaction(function () use ($request, $data, $phone, $marketing, $consentSnapshot, $consented) {
             $session = VisitorSession::whereKey($request->attributes->get('visitor_session')->id)->lockForUpdate()->firstOrFail();
             if ($session->revoked_at || $session->expires_at->isPast()) {
                 throw new ChatException('invalid_credential', 'Сессия посетителя недействительна.', 401);
@@ -109,7 +120,8 @@ class VisitorController extends Controller
                 $session->department_id = $data['department_id'] ?? null;
                 $session->contact_id = $contact->id;
                 $session->consent_version = $data['consent_version'];
-                $session->consented_at = now();
+                $session->consented_at = $consented ? now() : null;
+                $session->consents = $consentSnapshot ?: null;
                 $session->marketing_consent_at = $marketing ? now() : null;
                 $session->save();
                 $session->visitor?->update(['contact_id' => $contact->id]);

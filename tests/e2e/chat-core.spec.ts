@@ -78,7 +78,7 @@ test('durable visitor/operator exchange across real website origins with private
         expect(start.status).toBe(201);
         const token = start.body.data.credential;
         expect((await browserCall(visitor, `${base}/messages`, token, {body:'Без контактов', client_message_id:crypto.randomUUID()})).status).toBe(403);
-        expect((await browserCall(visitor, `${base}/identify`, token, {name:'Тестовый посетитель', phone:'8 (999) 123-45-67', consent:true, consent_version:'contact-v1'})).status).toBe(200);
+        expect((await browserCall(visitor, `${base}/identify`, token, {name:'Тестовый посетитель', phone:'8 (999) 123-45-67', consent:true, consents_accepted:['personal'], consent_version:'contact-v1'})).status).toBe(200);
         const message = {body:`Нужен автомобиль ${suffix}`, client_message_id:crypto.randomUUID()};
         const sent = await browserCall(visitor, `${base}/messages`, token, message);
         expect(sent.status).toBe(201);
@@ -115,7 +115,7 @@ test('durable visitor/operator exchange across real website origins with private
         expect((await browserCall(visitor, `${base}/messages`, token)).body.data).toHaveLength(2);
         const second = await browserCall(visitor, `${base}/sessions`, undefined, {});
         const otherToken = second.body.data.credential;
-        await browserCall(visitor, `${base}/identify`, otherToken, {name:'Тот же телефон', phone:'+79991234567', consent:true, consent_version:'contact-v1'});
+        await browserCall(visitor, `${base}/identify`, otherToken, {name:'Тот же телефон', phone:'+79991234567', consent:true, consents_accepted:['personal'], consent_version:'contact-v1'});
         expect((await browserCall(visitor, `${base}/messages`, otherToken)).body.data).toHaveLength(0);
         await visitor.goto(`http://127.0.0.1:${ports[1]}`);
         const base2 = `/widget/v1/channels/${channels[1]}`;

@@ -215,11 +215,11 @@ export function AutoActionsSection({draft, edit, defaultRules}: SectionProps & {
 export function ContactFormSection({draft, edit}: SectionProps) {
     const form = draft.contact_form;
     const move = (index: number, delta: number) => edit(d => {const fields = d.contact_form.fields; const [item] = fields.splice(index, 1); fields.splice(index + delta, 0, item);});
-    return <Section title="Форма контактов" description="Контакты нужны, чтобы продолжить разговор вне чата. Сервер не принимает сообщение без имени, телефона и согласия на обработку персональных данных.">
+    return <Section title="Форма контактов" description="Контакты нужны, чтобы продолжить разговор вне чата. Сервер не принимает обращение без имени и телефона. Лучше всего конверсию даёт запрос после первого сообщения: сначала посетитель видит приветствие и быстрые ответы, а форма «Представьтесь, пожалуйста» появляется, когда он что-то написал.">
         <div className="grid gap-3"><Label>Когда запрашивать</Label>
             <RadioGroup value={form.when} onValueChange={value => edit(d => {d.contact_form.when = value as 'before' | 'during';})}>
-                <div className="flex items-center gap-2"><RadioGroupItem id="when-during" value="during"/><Label htmlFor="when-during" className="font-normal">В ходе диалога — после первого сообщения</Label></div>
-                <div className="flex items-center gap-2"><RadioGroupItem id="when-before" value="before"/><Label htmlFor="when-before" className="font-normal">Перед началом диалога</Label></div>
+                <div className="flex items-center gap-2"><RadioGroupItem id="when-during" value="during"/><Label htmlFor="when-during" className="font-normal">После первого сообщения посетителя (рекомендуется)</Label></div>
+                <div className="flex items-center gap-2"><RadioGroupItem id="when-before" value="before"/><Label htmlFor="when-before" className="font-normal">Сразу при открытии чата</Label></div>
                 <div className="flex items-center gap-2 opacity-60"><RadioGroupItem id="when-never" value="never" disabled/><Label htmlFor="when-never" className="font-normal">Не запрашивать — недоступно: нужна идентификация клиента</Label></div>
                 <div className="flex items-center gap-2 opacity-60"><RadioGroupItem id="when-social" value="social" disabled/><Label htmlFor="when-social" className="font-normal">Через соцсети — недоступно: интеграции не подключены</Label></div>
             </RadioGroup></div>
@@ -240,25 +240,7 @@ export function ContactFormSection({draft, edit}: SectionProps) {
     </Section>;
 }
 
-export function ConsentSection({draft, edit}: SectionProps) {
-    const personal = draft.consents.personal, mailing = draft.consents.mailing;
-    return <Section title="Согласия пользователя" description="Согласия показываются в форме контактов. Юридические тексты согласуйте со своим юристом.">
-        <Tabs defaultValue="personal">
-            <TabsList><TabsTrigger value="personal">На обработку данных</TabsTrigger><TabsTrigger value="mailing">На рассылку</TabsTrigger></TabsList>
-            <TabsContent value="personal" className="mt-6 space-y-6">
-                <SwitchRow label="Запрашивать согласие на обработку персональных данных" hint="Обязательно: сервер не принимает контакт без согласия. Отключить нельзя." checked disabled onChange={() => undefined}/>
-                <Alert><AlertDescription>Достаточно стандартного соглашения — оно готово к использованию. Можно указать ссылку на собственный документ.</AlertDescription></Alert>
-                <SelectRow label="Тип соглашения" value={personal.type} options={[['standard', 'Стандартное'], ['custom', 'Индивидуальное (ссылка на документ)']]} onChange={value => edit(d => {d.consents.personal.type = value as 'standard' | 'custom';})}/>
-                {personal.type === 'standard' ? <><TextRow label="Название компании" max={200} placeholder="По умолчанию — название вашей организации" value={personal.company} onChange={value => edit(d => {d.consents.personal.company = value;})}/><TextRow label="Юридический адрес" multiline max={500} value={personal.address} hint="Необязательно. Если не заполнить, в тексте будет название организации." onChange={value => edit(d => {d.consents.personal.address = value;})}/></>
-                    : <TextRow label="Ссылка на документ" max={2048} placeholder="https://" value={personal.url ?? ''} hint="Только HTTPS." onChange={value => edit(d => {d.consents.personal.url = value || null;})}/>}
-            </TabsContent>
-            <TabsContent value="mailing" className="mt-6 space-y-6">
-                <SwitchRow label="Запрашивать согласие на рассылку" hint="Добавляет необязательный флажок в форму контактов. Отметка сохраняется в сессии посетителя." checked={mailing.enabled} onChange={value => edit(d => {d.consents.mailing.enabled = value;})}/>
-                {mailing.enabled && <TextRow label="Ссылка на текст согласия на рассылку" max={2048} placeholder="https://" value={mailing.url ?? ''} hint="Только HTTPS." onChange={value => edit(d => {d.consents.mailing.url = value || null;})}/>}
-            </TabsContent>
-        </Tabs>
-    </Section>;
-}
+export {ConsentSection} from './consents-editor';
 
 export function CaptchaSection({draft, edit}: SectionProps) {
     const captcha = draft.captcha;

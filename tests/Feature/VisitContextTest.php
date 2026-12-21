@@ -21,7 +21,7 @@ it('stores only a sanitized visit context and shows it to authorized operators o
         'referrer' => 'https://yandex.ru/search/?text=kia&secret=1',
     ])->assertCreated()->json('data.credential');
     $this->withHeader('Authorization', 'Bearer '.$token);
-    $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consent_version' => 'contact-v1'])->assertOk();
+    $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1'])->assertOk();
     chatSend($this, $base)->assertCreated();
     $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
 
@@ -59,7 +59,7 @@ it('shows where the visitor writes from even when visitor tracking is off, and t
     $this->withServerVariables(['REMOTE_ADDR' => '178.34.0.1'])->withHeaders(['Origin' => 'https://dealer.example', 'Accept' => 'application/json']);
     $token = $this->postJson($base.'/sessions', ['landing_url' => 'https://dealer.example/'])->assertCreated()->json('data.credential');
     $this->withHeader('Authorization', 'Bearer '.$token);
-    $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consent_version' => 'contact-v1'])->assertOk();
+    $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consents_accepted' => ['personal'], 'consent_version' => 'contact-v1'])->assertOk();
     chatSend($this, $base)->assertCreated();
     $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
     expect(VisitorSession::withoutGlobalScopes()->firstOrFail()->visitor_id)->toBeNull();
