@@ -24,6 +24,8 @@ class PruneVisitors extends Command
                 $total += DB::table('visitors')->whereIn('id', $ids)->delete();
             });
         });
+        // Addresses captured with chat sessions follow the same retention period.
+        DB::table('visitor_sessions')->where('created_at', '<', $cutoff)->whereNotNull('ip')->update(['ip' => null]);
         $this->info("Deleted visitors: {$total}");
 
         return self::SUCCESS;

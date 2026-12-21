@@ -18,7 +18,9 @@ class VisitContext
         $context = self::extract($request->input('landing_url'), $request->input('referrer'));
         unset($context['click_id']);
 
-        return [...$context, 'user_agent' => self::userAgent($request)];
+        $ip = $request->ip();
+
+        return [...$context, 'user_agent' => self::userAgent($request), 'ip' => $ip] + GeoLocator::lookup($ip);
     }
 
     /** Sanitized landing/referrer addresses, utm tags and the kind of ad click id (never its value). */

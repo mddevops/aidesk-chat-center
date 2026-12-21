@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\Role;
 use App\Models\Conversation;
 use App\Models\Organization;
 use App\Models\User;
@@ -49,4 +50,27 @@ it('ignores malformed or dangerous visit context instead of failing the session 
     $this->postJson($base.'/sessions', ['landing_url' => str_repeat('a', 5000)])->assertCreated();
     $session = VisitorSession::withoutGlobalScopes()->first();
     expect($session->landing_url)->toBeNull()->and($session->referrer)->toBeNull()->and($session->utm)->toBeNull();
+});
+
+it('shows where the visitor writes from even when visitor tracking is off, and the address only to managers', function () {
+    Queue::fake();
+    [$organization, $owner, $channel] = chatTenant();
+    $base = '/widget/v1/channels/'.$channel->public_id;
+    $this->withServerVariables(['REMOTE_ADDR' => '178.34.0.1'])->withHeaders(['Origin' => 'https://dealer.example', 'Accept' => 'application/json']);
+    $token = $this->postJson($base.'/sessions', ['landing_url' => 'https://dealer.example/'])->assertCreated()->json('data.credential');
+    $this->withHeader('Authorization', 'Bearer '.$token);
+    $this->postJson($base.'/identify', ['name' => 'Иван', 'phone' => '8 (999) 123-45-67', 'consent' => true, 'consent_version' => 'contact-v1'])->assertOk();
+    chatSend($this, $base)->assertCreated();
+    $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+    expect(VisitorSession::withoutGlobalScopes()->firstOrFail()->visitor_id)->toBeNull();
+
+    $this->withHeaders(['Authorization' => '']);
+    $card = $this->actingAs($owner)->getJson('/api/v1/conversations/'.$conversation->id)->assertOk()->assertJsonPath('data.visit.ip', '178.34.0.1');
+    if (is_file((string) config('chat.geoip_path'))) {
+        $card->assertJsonPath('data.visit.geo.country', 'Россия')->assertJsonPath('data.visit.geo.region', 'Краснодарский край')->assertJsonPath('data.visit.geo.city', 'Краснодар');
+    }
+
+    $operator = User::factory()->create(['organization_id' => $organization->id, 'role' => Role::Operator]);
+    $this->actingAs($operator)->postJson('/api/v1/conversations/'.$conversation->id.'/accept', ['version' => $conversation->version]);
+    $this->actingAs($operator)->getJson('/api/v1/conversations/'.$conversation->id)->assertOk()->assertJsonPath('data.visit.ip', null);
 });

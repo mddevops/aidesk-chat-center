@@ -11,9 +11,9 @@ class VisitorSession extends Model
 {
     use BelongsToOrganization;
 
-    protected $fillable = ['department_id', 'channel_id', 'contact_id', 'visitor_id', 'token_hash', 'expires_at', 'consent_version', 'consented_at', 'landing_url', 'referrer', 'utm', 'user_agent'];
+    protected $fillable = ['department_id', 'channel_id', 'contact_id', 'visitor_id', 'token_hash', 'expires_at', 'consent_version', 'consented_at', 'landing_url', 'referrer', 'utm', 'user_agent', 'ip', 'country_code', 'country', 'region', 'city'];
 
-    protected $hidden = ['token_hash'];
+    protected $hidden = ['token_hash', 'ip'];
 
     protected function casts(): array
     {

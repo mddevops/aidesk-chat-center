@@ -45,7 +45,12 @@ class ConversationPayload
             $visit['utm'] = $visitor->utm ?: $visit['utm'];
             $visit += ['visits_count' => $visitor->visits_count, 'pages_in_visit' => $visitor->pages_in_visit, 'current_url' => $visitor->current_url, 'current_title' => $visitor->current_title, 'online' => VisitorView::online($visitor), 'first_seen_at' => $visitor->first_seen_at->toISOString(),
                 'geo' => ['country_code' => $visitor->country_code, 'country' => $visitor->country, 'region' => $visitor->region, 'city' => $visitor->city], 'ip' => $user->hasPermission('chat.manage') ? $visitor->ip : null];
+            if (! array_filter($visit['geo'])) {
+                $visit['geo'] = ['country_code' => $session->country_code, 'country' => $session->country, 'region' => $session->region, 'city' => $session->city];
+            }
+            $visit['ip'] ??= $user->hasPermission('chat.manage') ? $session->ip : null;
         } else {
+            $visit += ['geo' => ['country_code' => $session->country_code, 'country' => $session->country, 'region' => $session->region, 'city' => $session->city], 'ip' => $user->hasPermission('chat.manage') ? $session->ip : null];
             $source = TrafficSource::classify($session->landing_url, $session->referrer, $session->utm);
             $visit['source'] = TrafficSource::describe($source['key'], $source['paid'], $source['host'], $session->utm);
         }
