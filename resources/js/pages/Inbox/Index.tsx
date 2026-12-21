@@ -63,6 +63,7 @@ export default function InboxPage() {
     const unavailable = useCallback(()=>{choose(null);setToast({text:'Доступ к диалогу изменился. Список обновлён.',id:0});refreshList();},[choose,refreshList]);
     const onClient = useCallback((conversation:Conversation)=>setDetail(previous=>previous&&previous.id===conversation.id&&previous.version>conversation.version?previous:conversation),[]);
     const changed = useCallback((conversation:Conversation)=>{setDetail(conversation);setView(conversation.assigned_user_id===auth.user?.id?'mine':'all');setTick(value=>value+1);refreshList();},[refreshList,auth.user?.id]);
+    const left = useCallback(()=>{choose(null);refreshList();},[choose,refreshList]);
     const contactSaved = useCallback((conversation:Conversation)=>{setDetail(conversation);setTick(value=>value+1);refreshList();},[refreshList]);
     function params(next?:string) { const p=new URLSearchParams({view});if(query)p.set('q',query);if(status)p.set('status',status);if(channel)p.set('channel_id',channel);if(selectedDepartment)p.set('department_id',selectedDepartment);if(next)p.set('cursor',next);return p.toString(); }
     useEffect(()=>{
@@ -126,7 +127,7 @@ export default function InboxPage() {
         <div className="flex min-h-0 flex-1 overflow-hidden bg-background">
             <ConversationList className={selected?'hidden md:flex':'flex'} view={view} onView={next=>{setView(next);choose(null);}} search={search} onSearch={setSearch} filters={filters} onFilters={setFilters} counts={counts} channels={channels} departments={departments} rows={rows} loading={loading} error={error} hasMore={!!cursor} moreBusy={moreBusy} onMore={()=>void loadMore()} selected={selected} onSelect={choose}/>
             <main className={`${selected?'flex':'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>{selected
-                ? <ConversationThread key={selected} id={selected} refreshTick={tick} drafts={drafts} operators={operators} departments={departments} cardCollapsed={panelCollapsed} onBack={()=>choose(null)} onClient={onClient} onCard={()=>setCardOpen(true)} onToggleCard={toggleCard} onChange={refreshList} onChanged={changed} onContact={contactSaved} onConflict={()=>setTick(value=>value+1)} onUnavailable={unavailable}/>
+                ? <ConversationThread key={selected} id={selected} refreshTick={tick} drafts={drafts} operators={operators} departments={departments} cardCollapsed={panelCollapsed} onBack={()=>choose(null)} onClient={onClient} onCard={()=>setCardOpen(true)} onToggleCard={toggleCard} onChange={refreshList} onChanged={changed} onContact={contactSaved} onLeft={left} onConflict={()=>setTick(value=>value+1)} onUnavailable={unavailable}/>
                 : <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
                     <div className="bg-card mb-5 grid size-16 place-items-center rounded-2xl border shadow-sm"><MessageSquare className="text-primary size-7"/></div>
                     <h2 className="text-lg font-semibold">Выберите диалог</h2>

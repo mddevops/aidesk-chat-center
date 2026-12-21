@@ -554,3 +554,51 @@ it('closes accepted dialogs without messages after the configured time and leave
     $this->artisan('aidesk:close-idle')->assertSuccessful();
     expect(Conversation::withoutGlobalScopes()->find($kept->id)->status)->toBe('open');
 });
+
+it('pins personally, invites a colleague with access, lets them leave and blacklists a spamming browser', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site);
+    $tenant = app(TenantContext::class);
+    $tenant->set($owner->organization_id);
+    $colleague = User::factory()->create(['organization_id' => $owner->organization_id, 'role' => Role::Operator]);
+    $outsider = User::factory()->create(['organization_id' => $owner->organization_id, 'role' => Role::Operator]);
+    $tenant->clear();
+
+    $visitorKey = 'visitor-key-'.Str::random(20);
+    $token = $this->postJson($base.'/sessions', ['visitor_key' => $visitorKey], ['Origin' => $site->origin])->assertCreated()->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $this->postJson($base.'/messages', ['body' => 'Купите рассылку', 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated();
+    $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+
+    $this->actingAs($owner);
+    $this->getJson('/api/v1/team')->assertOk()->assertJsonCount(3, 'data')->assertJsonPath('data.0.status', 'offline');
+    $this->putJson('/api/v1/conversations/'.$conversation->id.'/pin')->assertOk()->assertJsonPath('data.pinned', true);
+    $list = $this->getJson('/api/v1/conversations?view=all')->assertOk()->json('data');
+    expect($list[0]['pinned'])->toBeTrue();
+    $this->actingAs($colleague)->getJson('/api/v1/conversations/'.$conversation->id)->assertOk()->assertJsonPath('data.pinned', false);
+    $this->actingAs($owner)->deleteJson('/api/v1/conversations/'.$conversation->id.'/pin')->assertOk()->assertJsonPath('data.pinned', false);
+
+    // A department-restricted colleague sees nothing until invited.
+    $tenant->set($owner->organization_id);
+    $department = Department::create(['name' => 'Сервис']);
+    $tenant->clear();
+    Conversation::withoutGlobalScopes()->whereKey($conversation->id)->update(['department_id' => $department->id]);
+    $this->actingAs($outsider)->getJson('/api/v1/conversations/'.$conversation->id)->assertForbidden();
+    $this->actingAs($owner)->postJson('/api/v1/conversations/'.$conversation->id.'/invite', ['user_id' => $outsider->id, 'message' => 'Нужна ваша помощь'])->assertOk()->assertJsonPath('data.participants.0.id', $outsider->id);
+    $this->postJson('/api/v1/conversations/'.$conversation->id.'/invite', ['user_id' => $outsider->id])->assertUnprocessable();
+    $this->actingAs($outsider)->getJson('/api/v1/conversations/'.$conversation->id)->assertOk()->assertJsonPath('data.permissions.reply', true)->assertJsonPath('data.permissions.leave', true);
+    expect(collect($this->getJson('/api/v1/conversations?view=all')->json('data'))->pluck('id')->all())->toContain($conversation->id);
+    $this->getJson('/api/v1/conversations/'.$conversation->id.'/activities')->assertOk()->assertJsonPath('data.0.type', 'invite')->assertJsonPath('data.0.reason', 'Нужна ваша помощь');
+    $this->postJson('/api/v1/conversations/'.$conversation->id.'/leave')->assertOk();
+    $this->getJson('/api/v1/conversations/'.$conversation->id)->assertForbidden();
+    $this->postJson('/api/v1/conversations/'.$conversation->id.'/leave')->assertForbidden();
+
+    // Transfer to an employee without handing over the assignment queues the dialog and gives them access.
+    $this->actingAs($owner)->postJson('/api/v1/conversations/'.$conversation->id.'/assign', ['version' => $conversation->fresh()->version, 'assigned_user_id' => $colleague->id, 'department_id' => null, 'responsible' => false])->assertOk()->assertJsonPath('data.status', 'pending')->assertJsonPath('data.assigned_user_id', null);
+    $this->actingAs($colleague)->getJson('/api/v1/conversations/'.$conversation->id)->assertOk();
+
+    $this->actingAs($owner)->postJson('/api/v1/conversations/'.$conversation->id.'/spam', ['spam' => true])->assertOk()->assertJsonPath('data.status', 'closed');
+    $this->getJson($base.'/messages', $headers)->assertForbidden()->assertJsonPath('error.code', 'blocked');
+    $this->postJson($base.'/messages', ['body' => 'Ещё', 'client_message_id' => (string) Str::uuid()], $headers)->assertForbidden();
+    expect(VisitorSession::withoutGlobalScopes()->firstOrFail()->blocked_at)->not->toBeNull();
+});

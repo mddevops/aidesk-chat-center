@@ -3,6 +3,7 @@
 namespace App\Chat;
 
 use App\Models\Conversation;
+use App\Models\ConversationPin;
 use App\Models\ConversationRead;
 use App\Models\Message;
 use App\Models\User;
@@ -16,6 +17,9 @@ class ConversationPayload
         $read = $conversation->getAttribute('last_read_sequence') ?? ConversationRead::where('conversation_id', $conversation->id)->where('user_id', $user->id)->value('last_read_sequence') ?? 0;
         $unread = $conversation->getAttribute('unread_count') ?? Message::where('conversation_id', $conversation->id)->where('sender_type', 'visitor')->where('kind', 'message')->where('sequence', '>', $read)->count();
         $gate = Gate::forUser($user);
+        $pinned = array_key_exists('pinned_at', $conversation->getAttributes()) ? $conversation->getAttribute('pinned_at') !== null : ConversationPin::where('conversation_id', $conversation->id)->where('user_id', $user->id)->exists();
+        $participant = $detail && $gate->allows('participates', $conversation);
+        $open = $conversation->status !== 'closed';
 
         return [...$conversation->only('id', 'public_id', 'status', 'assigned_user_id', 'department_id', 'last_sequence', 'last_message_at', 'version'),
             'contact' => $conversation->contact->only('id', 'name', 'phone', 'email'),
@@ -29,7 +33,9 @@ class ConversationPayload
             'avatar_seed' => $conversation->visitorSession?->visitor?->public_id ?? $conversation->visitorSession?->public_id ?? 'contact-'.$conversation->contact_id,
             'visit' => $detail && $conversation->visitorSession ? self::visit($conversation->visitorSession, $user) : null,
             'last_read_sequence' => (int) $read, 'unread_count' => (int) $unread,
-            'permissions' => ['reply' => $gate->allows('reply', $conversation) && $conversation->status !== 'closed', 'read' => $gate->allows('reply', $conversation), 'accept' => $gate->allows('accept', $conversation) && $conversation->status === 'pending' && $conversation->assigned_user_id === null, 'assign' => $gate->allows('assign', $conversation), 'transition' => $gate->allows('transition', $conversation)],
+            'pinned' => $pinned,
+            'participants' => $detail ? $conversation->participants()->with('user:id,name,avatar_path,avatar_seed')->get()->map(fn ($row) => ['id' => $row->user_id, 'name' => $row->user?->name, 'avatar_url' => $row->user?->avatarUrl()])->all() : [],
+            'permissions' => ['invite' => $gate->allows('reply', $conversation) && $open, 'leave' => $open && ($participant || ($conversation->assigned_user_id !== null && (int) $conversation->assigned_user_id === $user->id)), 'is_participant' => $participant, 'spam' => $gate->allows('reply', $conversation) && $open, 'reply' => $gate->allows('reply', $conversation) && $conversation->status !== 'closed', 'read' => $gate->allows('reply', $conversation), 'accept' => $gate->allows('accept', $conversation) && $conversation->status === 'pending' && $conversation->assigned_user_id === null, 'assign' => $gate->allows('assign', $conversation), 'transition' => $gate->allows('transition', $conversation)],
         ];
     }
 

@@ -87,6 +87,7 @@ export function ClientCard({conversation, onSearch, onContact, onClose}: {conver
                     <dl>
                         <Row label="Канал">{channel.name}</Row>
                         <Row label="Статус">{statuses[conversation.status]}</Row>
+                        {conversation.participants.length > 0 && <Row label="Участники">{conversation.participants.map(user => user.name).join(', ')}</Row>}
                         <Row label="Ответственный">{conversation.assigned_user?.name || <span className="text-muted-foreground">Не назначен</span>}</Row>
                         <Row label="Отдел">{conversation.department?.name || <span className="text-muted-foreground">Общая очередь</span>}</Row>
                         {conversation.created_at && <Row label="Начат">{full.format(new Date(conversation.created_at))}</Row>}

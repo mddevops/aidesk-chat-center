@@ -20,7 +20,7 @@ class WorkflowController extends Controller
         $operation = $request->route()->getName();
         $rules = ['version' => ['required', 'integer', 'min:1'], 'reason' => ['nullable', 'string', 'max:500']];
         if ($operation === 'assign') {
-            $rules += ['assigned_user_id' => ['present', 'nullable', 'integer'], 'department_id' => ['present', 'nullable', 'integer']];
+            $rules += ['assigned_user_id' => ['present', 'nullable', 'integer'], 'department_id' => ['present', 'nullable', 'integer'], 'responsible' => ['sometimes', 'boolean']];
         }
         if ($operation === 'transition') {
             $rules['status'] = ['required', Rule::in(['pending', 'open', 'closed'])];

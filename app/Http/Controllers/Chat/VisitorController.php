@@ -48,6 +48,9 @@ class VisitorController extends Controller
         // Optional link to the anonymous presence record of the same browser (never grants access to anything).
         $key = $request->input('visitor_key');
         $visitor = is_string($key) && preg_match('/^[A-Za-z0-9-]{16,64}$/', $key) ? Visitor::where('channel_id', $channel->id)->where('key_hash', hash('sha256', $key))->first() : null;
+        if ($visitor?->blocked_at) {
+            throw new ChatException('blocked', 'Чат для этого посетителя недоступен.', 403);
+        }
         $session = VisitorSession::create(['channel_id' => $channel->id, 'visitor_id' => $visitor?->id, 'token_hash' => hash('sha256', $token), 'expires_at' => now()->addDays(config('chat.visitor_session_days')), ...VisitContext::capture($request)]);
 
         return response()->json(['data' => ['credential' => $token, 'session_id' => $session->public_id, 'expires_at' => $session->expires_at->toISOString()]], 201);

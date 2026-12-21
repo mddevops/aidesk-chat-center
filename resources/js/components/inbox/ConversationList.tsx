@@ -1,5 +1,5 @@
 import {useEffect, useState, type ReactNode} from 'react';
-import {ArrowDown, Inbox, LoaderCircle, Search, SearchX, SlidersHorizontal, X} from 'lucide-react';
+import {ArrowDown, Inbox, LoaderCircle, Pin, Search, SearchX, SlidersHorizontal, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
@@ -62,7 +62,7 @@ function Row({row, selected, now, onSelect}: {row: Conversation; selected: boole
         className={cn('h-auto w-full items-start justify-start gap-3 rounded-none border-b px-4 py-3 text-left font-normal whitespace-normal transition-colors', selected ? 'bg-accent' : unread ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/60')}>
         <ContactAvatar name={row.contact.name} seed={row.avatar_seed} kind={row.channel.kind}/>
         <span className="min-w-0 flex-1">
-            <span className="flex items-baseline justify-between gap-2"><span className={cn('truncate text-sm', unread ? 'font-semibold' : 'font-medium')}>{row.contact.name}</span><time className="text-muted-foreground shrink-0 text-xs">{row.last_message_at ? listTime(row.last_message_at) : ''}</time></span>
+            <span className="flex items-baseline justify-between gap-2"><span className={cn('truncate text-sm', unread ? 'font-semibold' : 'font-medium')}>{row.contact.name}</span><span className="flex shrink-0 flex-col items-end gap-1"><time className="text-muted-foreground text-xs">{row.last_message_at ? listTime(row.last_message_at) : ''}</time>{row.pinned && <Pin aria-label="Диалог закреплён" className="text-primary size-3.5 fill-current"/>}</span></span>
             <span className="mt-0.5 flex items-center justify-between gap-2"><span className={cn('truncate text-sm', unread ? 'text-foreground' : 'text-muted-foreground')}>{prefix}{row.preview || 'Вложение'}</span>
                 {unread && <Badge className="min-w-5 justify-center rounded-full px-1.5" aria-label={`Непрочитанных: ${row.unread_count}`}>{row.unread_count}</Badge>}</span>
             <span className="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-xs"><StatusDot status={row.status}/><span className="truncate">{state}</span>
@@ -114,7 +114,7 @@ export function ConversationList({view, onView, search, onSearch, filters, onFil
                 <p className="text-muted-foreground mt-2 text-sm">{filtered ? 'Измените запрос или сбросьте фильтры.' : 'Новые обращения появятся здесь сразу после первого сообщения клиента.'}</p>
                 {filtered && <Button variant="outline" size="sm" className="mt-4" onClick={() => {onSearch(''); onFilters({status: '', channel: '', department: ''});}}>Сбросить всё</Button>}
             </div>}
-            {rows.map(row => <Row key={row.id} row={row} selected={selected === row.id} now={now} onSelect={() => onSelect(row.id)}/>)}
+            {[...rows].sort((a, b) => Number(b.pinned) - Number(a.pinned)).map(row => <Row key={row.id} row={row} selected={selected === row.id} now={now} onSelect={() => onSelect(row.id)}/>)}
             {hasMore && <div className="p-3"><Button variant="outline" className="w-full" disabled={moreBusy} onClick={onMore}><ArrowDown/>Ещё диалоги</Button></div>}
         </ScrollArea>
     </section>;

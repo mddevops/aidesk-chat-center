@@ -127,11 +127,9 @@ test('operator Inbox handles realtime messages, safe retries, notes, files, quic
         await expect(log.getByText(retriedText,{exact:true})).toHaveCount(1);
         expect((await(await visitor.get(`${base}/messages`,{headers:vh})).json()).data.filter((message:{body:string})=>message.body===retriedText)).toHaveLength(1);
         await page.unroute(`**/api/v1/conversations/${conversation.id}/messages`);
-        await page.getByRole('button',{name:'Действия с диалогом',exact:true}).click();
-        await page.getByRole('menuitem',{name:'Передать диалог…'}).click();
+        await page.getByRole('button',{name:'Передать диалог',exact:true}).click();
         const transfer=page.getByRole('dialog',{name:'Передать диалог',exact:true});
-        await transfer.getByRole('combobox',{name:'Отдел назначения',exact:true}).click();await page.getByRole('option',{name:department.name,exact:true}).click();
-        await transfer.getByRole('combobox',{name:'Назначить оператора',exact:true}).click();await page.getByRole('option',{name:operatorName,exact:true}).click();
+        await transfer.getByRole('combobox',{name:'Сотрудник',exact:true}).click();await page.getByRole('option',{name:new RegExp(operatorName)}).click();
         await transfer.getByRole('button',{name:'Передать диалог',exact:true}).click();
         await expect(transfer).toHaveCount(0);
         const management=await clientCard(page,mobile);

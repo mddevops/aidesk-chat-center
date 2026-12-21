@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Chat\OperatorController;
+use App\Http\Controllers\Chat\ParticipationController;
 use App\Http\Controllers\Chat\QuickReplyController;
 use App\Http\Controllers\Chat\RoutingController;
 use App\Http\Controllers\Chat\VisitorsController;
@@ -26,6 +27,12 @@ Route::prefix('api/v1')->middleware(['auth', 'tenant', 'throttle:operator-api'])
     Route::put('/quick-reply-buttons/order', [QuickReplyController::class, 'orderButtons']);
     Route::patch('/quick-reply-buttons/{button}', [QuickReplyController::class, 'updateButton']);
     Route::delete('/quick-reply-buttons/{button}', [QuickReplyController::class, 'destroyButton']);
+    Route::get('/team', [ParticipationController::class, 'team']);
+    Route::put('/conversations/{conversation}/pin', [ParticipationController::class, 'pin']);
+    Route::delete('/conversations/{conversation}/pin', [ParticipationController::class, 'unpin']);
+    Route::post('/conversations/{conversation}/invite', [ParticipationController::class, 'invite']);
+    Route::post('/conversations/{conversation}/leave', [ParticipationController::class, 'leave']);
+    Route::post('/conversations/{conversation}/spam', [ParticipationController::class, 'spam']);
     Route::get('/conversations/{conversation}/activities', [WorkflowController::class, 'activities']);
     foreach (['accept', 'assign', 'transition'] as $operation) {
         Route::post('/conversations/{conversation}/'.$operation, [WorkflowController::class, 'change'])->name($operation);

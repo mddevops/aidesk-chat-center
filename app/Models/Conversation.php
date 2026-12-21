@@ -18,10 +18,17 @@ class Conversation extends Model
                 if ($user->department_id !== null) {
                     $query->orWhere('department_id', $user->department_id);
                 }
+                // Invited colleagues see the dialog wherever it sits.
+                $query->orWhereIn('conversations.id', ConversationParticipant::select('conversation_id')->where('user_id', $user->id));
             });
         }
 
         return $query;
+    }
+
+    public function participants()
+    {
+        return $this->hasMany(ConversationParticipant::class);
     }
 
     public function assignedUser()

@@ -8,6 +8,7 @@ use App\Jobs\SendChannelNotification;
 use App\Models\ChatEvent;
 use App\Models\Conversation;
 use App\Models\ConversationActivity;
+use App\Models\ConversationParticipant;
 use App\Models\Department;
 use App\Models\Organization;
 use App\Models\User;
@@ -48,9 +49,17 @@ class ChangeConversation
                 if (isset($data['assigned_user_id']) && (! $target || ! $target->hasPermission('chat.reply') || ($department && ! $target->hasPermission('chat.manage') && (int) $target->department_id !== $department->id))) {
                     throw ValidationException::withMessages(['assigned_user_id' => 'Оператор недоступен или не состоит в выбранном отделе.']);
                 }
-                $conversation->department_id = $department?->id;
-                $conversation->assigned_user_id = $target?->id;
-                $conversation->status = $target ? 'open' : 'pending';
+                if ($target && ($data['responsible'] ?? true) === false) {
+                    // Passed to a colleague without handing over the assignment: the dialog waits in their queue and they get access to it.
+                    $conversation->department_id = $department?->id ?? $target->department_id ?? $conversation->department_id;
+                    $conversation->assigned_user_id = null;
+                    $conversation->status = 'pending';
+                    ConversationParticipant::firstOrCreate(['conversation_id' => $conversation->id, 'user_id' => $target->id], ['invited_by' => $actor->id]);
+                } else {
+                    $conversation->department_id = $department?->id;
+                    $conversation->assigned_user_id = $target?->id;
+                    $conversation->status = $target ? 'open' : 'pending';
+                }
             } else {
                 $target = $data['status'];
                 $allowed = ['pending' => ['closed'], 'open' => ['closed', 'pending'], 'closed' => ['pending']];

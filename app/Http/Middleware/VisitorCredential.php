@@ -20,6 +20,9 @@ class VisitorCredential
         if (! $session) {
             throw new ChatException('invalid_credential', 'Сессия посетителя недействительна или истекла.', 401);
         }
+        if ($session->blocked_at) {
+            throw new ChatException('blocked', 'Чат для вас недоступен.', 403);
+        }
         $request->attributes->set('visitor_session', $session);
 
         return $next($request);

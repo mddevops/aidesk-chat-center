@@ -25,6 +25,9 @@ function eventLabel(activity: Activity, operators: Operator[]): string {
         case 'route': return target ? `Диалог автоматически назначен: ${target}` : 'Диалог поставлен в очередь';
         case 'accept': return `${actor} принял диалог${reason}`;
         case 'assign': return (target ? `${actor} передал диалог: ${target}` : `${actor} вернул диалог в общую очередь`) + reason;
+        case 'invite': return `${actor} пригласил в диалог: ${operators.find(user => user.id === after.invited_user_id)?.name ?? 'сотрудника'}${reason}`;
+        case 'leave': return `${actor} вышел из диалога`;
+        case 'spam': return `${actor} добавил клиента в чёрный список${after.spam ? ' как спам' : ''}`;
         case 'transition': if (activity.actor.id === null && after.status === 'closed') return `Диалог завершён автоматически${reason}`; return (after.status === 'closed' ? `${actor} завершил диалог` : after.status === 'pending' ? `${actor} вернул диалог в очередь` : `${actor} возобновил диалог`) + reason;
         default: return `${actor}: ${activity.type}`;
     }
@@ -55,7 +58,7 @@ function MessageBubble({message, startsGroup, contactName, contactPhone, seed, o
     </article>;
 }
 
-export function ConversationThread({id, refreshTick, drafts, operators, departments, cardCollapsed, onBack, onClient, onCard, onToggleCard, onChange, onChanged, onContact, onConflict, onUnavailable}: {id:number; refreshTick:number; drafts:MutableRefObject<Map<number,Draft>>; operators:Operator[]; departments:Entry[]; cardCollapsed:boolean; onBack:()=>void; onCard:()=>void; onToggleCard:()=>void; onClient:(conversation:Conversation)=>void; onChange:()=>void; onChanged:(conversation:Conversation)=>void; onContact:(conversation:Conversation)=>void; onConflict:()=>void; onUnavailable:()=>void}) {
+export function ConversationThread({id, refreshTick, drafts, operators, departments, cardCollapsed, onBack, onClient, onCard, onToggleCard, onChange, onChanged, onContact, onLeft, onConflict, onUnavailable}: {id:number; refreshTick:number; drafts:MutableRefObject<Map<number,Draft>>; operators:Operator[]; departments:Entry[]; cardCollapsed:boolean; onBack:()=>void; onCard:()=>void; onToggleCard:()=>void; onClient:(conversation:Conversation)=>void; onChange:()=>void; onChanged:(conversation:Conversation)=>void; onContact:(conversation:Conversation)=>void; onLeft:()=>void; onConflict:()=>void; onUnavailable:()=>void}) {
     const initial = drafts.current.get(id);
     const [conversation, setConversation] = useState<Conversation | null>(null);
     const [messages, setMessages] = useState<Message[]>([]);
@@ -193,7 +196,7 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
                 </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-                {conversation && <ConversationActions conversation={conversation} operators={operators} departments={departments} onChanged={onChanged} onConflict={onConflict} onError={setError}/>}
+                {conversation && <ConversationActions conversation={conversation} operators={operators} departments={departments} onChanged={onChanged} onUpdated={updated=>{setConversation(updated);onContact(updated);}} onLeft={onLeft} onConflict={onConflict} onError={setError}/>}
                 <Button variant="ghost" size="icon" className="size-8 xl:hidden" aria-label="Открыть карточку клиента" onClick={onCard}><PanelRight/></Button>
                 <Button variant="ghost" size="icon" className="hidden size-8 xl:inline-flex" aria-label="Показать или скрыть панель клиента" aria-pressed={!cardCollapsed} onClick={onToggleCard}><PanelRight/></Button>
             </div>

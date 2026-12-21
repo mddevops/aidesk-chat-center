@@ -14,6 +14,7 @@ use App\Models\Attachment;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\ConversationPin;
 use App\Models\ConversationRead;
 use App\Models\Message;
 use App\Models\Organization;
@@ -49,6 +50,7 @@ class OperatorController extends Controller
         Gate::authorize('chat.view');
         $data = $request->validate(['q' => ['sometimes', 'string', 'max:100'], 'view' => ['sometimes', Rule::in(['all', 'mine', 'incoming'])], 'status' => ['sometimes', Rule::in(['pending', 'open', 'closed'])], 'channel_id' => ['sometimes', 'integer'], 'department_id' => ['sometimes', 'integer']]);
         $query = Conversation::visibleTo($request->user())->with(['contact', 'channel', 'assignedUser:id,name', 'department', 'latestMessage', 'rating', 'visitorSession.visitor:id,public_id']);
+        $query->addSelect(['pinned_at' => ConversationPin::select('created_at')->whereColumn('conversation_pins.conversation_id', 'conversations.id')->where('user_id', $request->user()->id)->limit(1)]);
         $query->addSelect(['last_read_sequence' => ConversationRead::select('last_read_sequence')->whereColumn('conversation_reads.conversation_id', 'conversations.id')->where('user_id', $request->user()->id)->limit(1)]);
         $query->selectSub(Message::selectRaw('COUNT(*)')->whereColumn('messages.conversation_id', 'conversations.id')->where('sender_type', 'visitor')->where('kind', 'message')->whereRaw('messages.sequence > COALESCE((SELECT last_read_sequence FROM conversation_reads WHERE conversation_reads.conversation_id = conversations.id AND user_id = ?), 0)', [$request->user()->id]), 'unread_count');
         if (($data['view'] ?? 'all') === 'mine') {

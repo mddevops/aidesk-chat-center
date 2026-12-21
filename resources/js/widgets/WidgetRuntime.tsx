@@ -86,6 +86,8 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const [closed, setClosed] = useState(false);
     // «Начать новый диалог» after the previous one was closed; earlier dialogs stay above as history.
     const [fresh, setFresh] = useState(false);
+    // An operator put this browser on the blacklist: the chat is closed for it.
+    const [blocked, setBlocked] = useState(false);
     const [earlier, setEarlier] = useState<Message[]>([]);
     const convId = useRef<string | null>(null);
     const [pending, setPending] = useState<Pending | null>(null);
@@ -151,6 +153,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         const result = await response.json();
         if (!response.ok) {
             if (response.status === 401) resetSession();
+            if (response.status === 403 && result.error?.code === 'blocked') setBlocked(true);
             const failure = new Error(result.errors ? Object.values(result.errors).flat().join(' ') : result.error?.message || 'Не удалось выполнить запрос.') as Error & {status: number};
             failure.status = response.status; throw failure;
         }
@@ -397,8 +400,9 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             </Card>}
             {rated !== null && !preview && <Card title="Спасибо за оценку"><p>{rated * 2 > c.rating.scale ? c.rating.text_positive : c.rating.text_negative}</p></Card>}
         </div>
-        {(error || networkError) && <div role="alert" className="aw-error" style={{padding: '4px 16px'}}>{error || networkError}</div>}
-        {composerVisible && <form className="aw-composer" onSubmit={e => void send(e)} aria-label="Сообщение">
+        {(error || networkError) && !blocked && <div role="alert" className="aw-error" style={{padding: '4px 16px'}}>{error || networkError}</div>}
+        {blocked && <p role="alert" className="aw-note" style={{padding: 16}}>Чат для вас недоступен.</p>}
+        {composerVisible && !blocked && <form className="aw-composer" onSubmit={e => void send(e)} aria-label="Сообщение">
             {closed && !fresh ? <div style={{padding: '12px 16px 16px'}}><p className="aw-note">Диалог завершён.</p><button type="button" className="aw-btn" onClick={() => {setFresh(true); setError(''); requestAnimationFrame(() => input.current?.focus());}}>Начать новый диалог</button></div> : <>
                 <textarea ref={input} aria-label="Ваше сообщение" maxLength={2000} value={body} disabled={(busy && !preview) || !!pending || preview} placeholder="Введите сообщение" onChange={e => setBody(e.target.value)} onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); void send();}}}/>
                 <button className={`aw-send${body.trim() ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || !!pending || !body.trim()}><ArrowUp size={18}/></button>
