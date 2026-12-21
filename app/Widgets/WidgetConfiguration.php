@@ -16,6 +16,14 @@ class WidgetConfiguration
 {
     public const POSITIONS = ['bottom_left', 'bottom_center', 'bottom_right', 'side_bottom_right', 'side_center_right', 'side_bottom_left', 'side_center_left'];
 
+    public const HOVER_ANIMATIONS = ['none', 'dialog', 'shadow', 'scale', 'fade'];
+
+    public const IDLE_ANIMATIONS = ['none', 'waves', 'pulse', 'scale', 'wobble', 'shake', 'jelly', 'spin', 'bounce'];
+
+    public const RECT_IDLE_ANIMATIONS = ['none', 'scale', 'pulse', 'shake'];
+
+    public const DIALOG_ANIMATIONS = ['none', 'fade', 'slide_up', 'slide_down', 'slide_side', 'zoom', 'bounce'];
+
     public const FONTS = ['Helvetica', 'Arial', 'Georgia', 'Trebuchet MS', 'Verdana', 'Tahoma'];
 
     public const CONDITIONS = [
@@ -47,8 +55,8 @@ class WidgetConfiguration
             'buttons' => ['enabled' => true, 'items' => ['Здравствуйте!', 'Мне нужна помощь', 'Вы можете мне помочь?']],
             'notifications' => ['log_emails' => [], 'offline_emails' => [], 'timezone' => 'Europe/Moscow', 'send_logs' => false, 'min_online' => 0, 'offline_plain' => false],
             'design' => [
-                'desktop' => ['shape' => 'rect', 'position' => 'bottom_right', 'round_offset' => 'default'],
-                'mobile' => ['shape' => 'round', 'position' => 'right', 'round_offset' => 'default', 'use_desktop_color' => true, 'color' => '#2f324a'],
+                'desktop' => ['shape' => 'rect', 'position' => 'bottom_right', 'round_offset' => 'default', 'animation' => ['hover' => 'dialog', 'idle' => 'none', 'rect_idle' => 'none', 'interval_seconds' => 0, 'dialog_animation' => 'zoom', 'dialog_ms' => 300]],
+                'mobile' => ['shape' => 'round', 'position' => 'right', 'round_offset' => 'default', 'use_desktop_color' => true, 'color' => '#2f324a', 'animation' => ['idle' => 'none', 'interval_seconds' => 0, 'dialog_animation' => 'slide_up', 'dialog_ms' => 300]],
                 'font' => ['family' => 'Arial', 'size' => 15, 'weight' => 'normal', 'theme' => 'light'],
                 'color' => ['mode' => 'gradient', 'from' => '#2f324a', 'to' => '#424867'],
                 'client_message' => '#18c139',
@@ -177,6 +185,11 @@ class WidgetConfiguration
             'design.mobile.shape' => ['required', Rule::in(['rect', 'round'])], 'design.mobile.position' => ['required', Rule::in(['left', 'right'])],
             'design.mobile.round_offset' => ['required', Rule::in(['default', 'small', 'large'])],
             'design.mobile.use_desktop_color' => ['required', 'boolean'], 'design.mobile.color' => $hex,
+            'design.desktop.animation.hover' => ['required', Rule::in(self::HOVER_ANIMATIONS)], 'design.desktop.animation.idle' => ['required', Rule::in(self::IDLE_ANIMATIONS)],
+            'design.desktop.animation.rect_idle' => ['required', Rule::in(self::RECT_IDLE_ANIMATIONS)], 'design.desktop.animation.interval_seconds' => ['required', 'integer', 'between:0,60'],
+            'design.desktop.animation.dialog_animation' => ['required', Rule::in(self::DIALOG_ANIMATIONS)], 'design.desktop.animation.dialog_ms' => ['required', 'integer', 'between:100,2000'],
+            'design.mobile.animation.idle' => ['required', Rule::in(self::IDLE_ANIMATIONS)], 'design.mobile.animation.interval_seconds' => ['required', 'integer', 'between:0,60'],
+            'design.mobile.animation.dialog_animation' => ['required', Rule::in(array_diff(self::DIALOG_ANIMATIONS, ['bounce']))], 'design.mobile.animation.dialog_ms' => ['required', 'integer', 'between:100,2000'],
             'design.icon' => ['required', Rule::in(self::ICONS)],
             'design.font.family' => ['required', Rule::in(self::FONTS)], 'design.font.size' => ['required', 'integer', 'between:11,16'],
             'design.font.weight' => ['required', Rule::in(['normal', 'bold', 'italic', 'bold_italic'])], 'design.font.theme' => ['required', Rule::in(['auto', 'light', 'dark'])],
@@ -237,8 +250,8 @@ class WidgetConfiguration
             'notifications' => ['log_emails' => array_values(array_map('strtolower', $c['notifications']['log_emails'])), 'offline_emails' => array_values(array_map('strtolower', $c['notifications']['offline_emails'])),
                 'timezone' => $c['notifications']['timezone'], 'send_logs' => $bool($c['notifications']['send_logs']), 'min_online' => (int) $c['notifications']['min_online'], 'offline_plain' => $bool($c['notifications']['offline_plain'])],
             'design' => [
-                'desktop' => ['shape' => $c['design']['desktop']['shape'], 'position' => $c['design']['desktop']['position'], 'round_offset' => $c['design']['desktop']['round_offset']],
-                'mobile' => ['shape' => $c['design']['mobile']['shape'], 'position' => $c['design']['mobile']['position'], 'round_offset' => $c['design']['mobile']['round_offset'], 'use_desktop_color' => $bool($c['design']['mobile']['use_desktop_color']), 'color' => strtolower($c['design']['mobile']['color'])],
+                'desktop' => ['shape' => $c['design']['desktop']['shape'], 'position' => $c['design']['desktop']['position'], 'round_offset' => $c['design']['desktop']['round_offset'], 'animation' => self::animation($c['design']['desktop']['animation'], true)],
+                'mobile' => ['shape' => $c['design']['mobile']['shape'], 'position' => $c['design']['mobile']['position'], 'round_offset' => $c['design']['mobile']['round_offset'], 'use_desktop_color' => $bool($c['design']['mobile']['use_desktop_color']), 'color' => strtolower($c['design']['mobile']['color']), 'animation' => self::animation($c['design']['mobile']['animation'], false)],
                 'font' => ['family' => $c['design']['font']['family'], 'size' => (int) $c['design']['font']['size'], 'weight' => $c['design']['font']['weight'], 'theme' => $c['design']['font']['theme']],
                 'color' => ['mode' => $color['mode'], 'from' => strtolower($color['from']), 'to' => strtolower($color['mode'] === 'solid' ? $color['from'] : $color['to'])],
                 'client_message' => strtolower($c['design']['client_message']), 'pattern' => $c['design']['pattern'], 'icon' => $c['design']['icon'],
@@ -252,6 +265,13 @@ class WidgetConfiguration
             ],
             'captcha' => ['enabled' => $bool($c['captcha']['enabled']), 'site_key' => (string) ($c['captcha']['site_key'] ?? ''), 'threshold' => round((float) $c['captcha']['threshold'], 1), 'secret_enc' => $secret],
         ];
+    }
+
+    private static function animation(array $a, bool $desktop): array
+    {
+        $common = ['idle' => (string) $a['idle'], 'interval_seconds' => (int) $a['interval_seconds'], 'dialog_animation' => (string) $a['dialog_animation'], 'dialog_ms' => (int) $a['dialog_ms']];
+
+        return $desktop ? ['hover' => (string) $a['hover'], 'rect_idle' => (string) $a['rect_idle']] + $common : $common;
     }
 
     private static function secret(array $input, ?array $existing): ?string

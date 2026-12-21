@@ -1,4 +1,4 @@
-import {launcherClass, launcherInner, rootVars, STATIC_CSS, varsToCss, windowClass} from '../widgets/theme';
+import {buttonAnimation, launcherClass, launcherInner, leaveMs, rootVars, startIdle, STATIC_CSS, varsToCss, windowClass, windowVars} from '../widgets/theme';
 import type {Condition, Rule, WidgetConfig} from '../widgets/types';
 
 type State = {visits: number; closedAt: number; inviteAt: number; firstMessageAt: number; once: Record<string, true>; ab: 'A' | 'B'};
@@ -87,7 +87,7 @@ type State = {visits: number; closedAt: number; inviteAt: number; firstMessageAt
             document.addEventListener('visibilitychange', () => {if (document.visibilityState === 'visible') ping(false);});
         }
 
-        let ready = false, loaded = false, credential: string | null = null, bootstrap: Promise<void> | null = null, isOpen = false, labelHidden = false;
+        let ready = false, loaded = false, credential: string | null = null, bootstrap: Promise<void> | null = null, isOpen = false, leaving = false, labelHidden = false, stopIdle: () => void = () => undefined, leaveTimer = 0;
         try {credential = localStorage.getItem(sessionKey);} catch { /* No stored session. */ }
         const pending: {type: string; [key: string]: unknown}[] = [];
         const post = (data: Record<string, unknown>) => {if (ready && frame.contentWindow) frame.contentWindow.postMessage(data, base);};
@@ -121,8 +121,11 @@ type State = {visits: number; closedAt: number; inviteAt: number; firstMessageAt
             launcher.className = launcherClass(c, mobile()) + (isOpen || labelHidden || (!online && c.options.hide_when_offline) ? ' aw-hidden' : '');
             launcher.innerHTML = launcherInner(c, online, shape());
             launcher.setAttribute('aria-label', online ? c.design.texts.online_title : c.design.texts.offline_title);
-            frame.className = windowClass(c, mobile()) + (isOpen ? ' aw-open' : '');
+            frame.className = windowClass(c, mobile()) + (isOpen || leaving ? ' aw-open' : '') + (leaving ? ' aw-leave' : '');
+            for (const [name, value] of Object.entries(windowVars(c, mobile()))) frame.style.setProperty(name, value);
             applySize();
+            stopIdle();
+            stopIdle = isOpen ? () => undefined : startIdle(launcher, c, mobile());
             launcher.setAttribute('aria-expanded', String(isOpen));
         }
         function hideBubble() {bubble.style.display = 'none';}
@@ -137,12 +140,20 @@ type State = {visits: number; closedAt: number; inviteAt: number; firstMessageAt
         function setOpen(open: boolean) {
             if (open === isOpen) return;
             isOpen = open; hideBubble();
+            window.clearTimeout(leaveTimer);
+            leaving = false;
             if (open && !loaded) {frame.src = endpoint + '/frame'; loaded = true;}
-            if (!open) {state.closedAt = Date.now(); save();}
+            if (!open) {
+                state.closedAt = Date.now(); save();
+                const wait = leaveMs(c, mobile());
+                if (wait > 0) {leaving = true; leaveTimer = window.setTimeout(() => {leaving = false; render();}, wait);}
+            }
             render();
             post({type: 'aidesk:visible', visible: open, mobile: mobile()});
         }
         launcher.addEventListener('click', () => setOpen(true));
+        // Hover effect «dialog»: the window opens when a pointer enters the round desktop button (never on touch screens).
+        launcher.addEventListener('mouseenter', () => {if (!mobile() && matchMedia('(hover:hover)').matches && buttonAnimation(c, false).shape === 'round' && buttonAnimation(c, false).hover === 'dialog') setOpen(true);});
         bubble.addEventListener('click', () => setOpen(true));
         mobileQuery.addEventListener('change', () => {render(); post({type: 'aidesk:visible', visible: isOpen, mobile: mobile()});});
 

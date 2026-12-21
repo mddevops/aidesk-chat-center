@@ -166,6 +166,29 @@ it('ignores browser-autofilled captcha fields while captcha is disabled', functi
     $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 2, 'configuration' => $config])->assertUnprocessable()->assertJsonValidationErrors(['captcha.site_key']);
 });
 
+it('stores button and dialog animations, validates their ranges and defaults older configurations', function () {
+    [$owner, $site] = widgetOwner();
+    $this->actingAs($owner);
+    $widget = $this->postJson('/api/v1/widgets/sites/'.$site->id)->json('data');
+    $animation = ['hover' => 'shadow', 'idle' => 'waves', 'rect_idle' => 'shake', 'interval_seconds' => 5, 'dialog_animation' => 'bounce', 'dialog_ms' => 450];
+    $config = widgetConfig(['design' => ['desktop' => ['shape' => 'round', 'animation' => $animation], 'mobile' => ['animation' => ['idle' => 'spin', 'interval_seconds' => 0, 'dialog_animation' => 'slide_side', 'dialog_ms' => 600]]]]);
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => $config])->assertOk()
+        ->assertJsonPath('data.draft.design.desktop.animation', $animation)
+        ->assertJsonPath('data.draft.design.mobile.animation', ['idle' => 'spin', 'interval_seconds' => 0, 'dialog_animation' => 'slide_side', 'dialog_ms' => 600]);
+
+    $bad = widgetConfig(['design' => ['desktop' => ['animation' => ['hover' => 'spin', 'idle' => 'rotate', 'rect_idle' => 'waves', 'interval_seconds' => 61, 'dialog_animation' => 'flip', 'dialog_ms' => 50]], 'mobile' => ['animation' => ['dialog_animation' => 'bounce', 'dialog_ms' => 2001]]]]);
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 2, 'configuration' => $bad])->assertUnprocessable()->assertJsonValidationErrors([
+        'design.desktop.animation.hover', 'design.desktop.animation.idle', 'design.desktop.animation.rect_idle', 'design.desktop.animation.interval_seconds',
+        'design.desktop.animation.dialog_animation', 'design.desktop.animation.dialog_ms', 'design.mobile.animation.dialog_animation', 'design.mobile.animation.dialog_ms',
+    ]);
+
+    $legacy = WidgetConfiguration::defaults();
+    unset($legacy['design']['desktop']['animation'], $legacy['design']['mobile']['animation']);
+    $normalized = WidgetConfiguration::normalize($legacy);
+    expect($normalized['design']['desktop']['animation'])->toBe(['hover' => 'dialog', 'idle' => 'none', 'rect_idle' => 'none', 'interval_seconds' => 0, 'dialog_animation' => 'zoom', 'dialog_ms' => 300])
+        ->and($normalized['design']['mobile']['animation'])->toBe(['idle' => 'none', 'interval_seconds' => 0, 'dialog_animation' => 'slide_up', 'dialog_ms' => 300]);
+});
+
 it('never exposes the captcha secret and keeps it across saves', function () {
     [$owner, $site] = widgetOwner();
     $patch = ['captcha' => ['enabled' => true, 'site_key' => 'site-key_123', 'secret_key' => 'secret-key_456', 'threshold' => 0.7]];

@@ -2,6 +2,12 @@ export type Condition = {type: string; op: string; value: string | number | null
 export type Rule = {id: string; name: string; enabled: boolean; match: 'all' | 'any'; conditions: Condition[]; action: {type: 'invite_message' | 'offline_invite' | 'hide_label' | 'system_message'; title: string; text: string}};
 export type Position = 'bottom_left' | 'bottom_center' | 'bottom_right' | 'side_bottom_right' | 'side_center_right' | 'side_bottom_left' | 'side_center_left';
 export type Offset = 'default' | 'small' | 'large';
+export type HoverEffect = 'none' | 'dialog' | 'shadow' | 'scale' | 'fade';
+export type IdleEffect = 'none' | 'waves' | 'pulse' | 'scale' | 'wobble' | 'shake' | 'jelly' | 'spin' | 'bounce';
+export type RectIdleEffect = 'none' | 'scale' | 'pulse' | 'shake';
+export type DialogEffect = 'none' | 'fade' | 'slide_up' | 'slide_down' | 'slide_side' | 'zoom' | 'bounce';
+export type DesktopAnimation = {hover: HoverEffect; idle: IdleEffect; rect_idle: RectIdleEffect; interval_seconds: number; dialog_animation: DialogEffect; dialog_ms: number};
+export type MobileAnimation = {idle: IdleEffect; interval_seconds: number; dialog_animation: DialogEffect; dialog_ms: number};
 export type FormField = {key: 'name' | 'phone' | 'email'; label: string; enabled: boolean; required: boolean};
 
 /** Channel settings. The editor receives every group; visitors only get the public subset (no notifications/operators). */
@@ -15,8 +21,8 @@ export type WidgetConfig = {
     buttons: {enabled: boolean; items: string[]};
     notifications?: {log_emails: string[]; offline_emails: string[]; timezone: string; send_logs: boolean; min_online: number; offline_plain: boolean};
     design: {
-        desktop: {shape: 'rect' | 'round'; position: Position; round_offset: Offset};
-        mobile: {shape: 'rect' | 'round'; position: 'left' | 'right'; round_offset: Offset; use_desktop_color: boolean; color: string};
+        desktop: {shape: 'rect' | 'round'; position: Position; round_offset: Offset; animation?: DesktopAnimation};
+        mobile: {shape: 'rect' | 'round'; position: 'left' | 'right'; round_offset: Offset; use_desktop_color: boolean; color: string; animation?: MobileAnimation};
         font: {family: string; size: number; weight: 'normal' | 'bold' | 'italic' | 'bold_italic'; theme: 'auto' | 'light' | 'dark'};
         color: {mode: 'solid' | 'gradient'; from: string; to: string};
         client_message: string;

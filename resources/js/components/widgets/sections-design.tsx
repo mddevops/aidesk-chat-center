@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useId, useState} from 'react';
 import {Check, ChevronDown, ChevronUp, Copy, Mail, Pencil, Plus, Trash2, X} from 'lucide-react';
 import {Alert, AlertDescription} from '@/components/ui/alert';
 import {Button} from '@/components/ui/button';
@@ -11,9 +11,9 @@ import {Textarea} from '@/components/ui/textarea';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Choice} from '@/components/Field';
 import {cn} from '@/lib/utils';
-import {CLIENT_COLORS, FONTS, GRADIENTS, ICONS, iconSvg, paint, PATTERNS, POSITIONS} from '@/widgets/theme';
+import {CLIENT_COLORS, DEFAULT_DESKTOP_ANIMATION, DEFAULT_MOBILE_ANIMATION, DIALOG_OPTIONS, FONTS, GRADIENTS, HOVER_OPTIONS, ICONS, iconSvg, IDLE_OPTIONS, paint, PATTERNS, POSITIONS, RECT_IDLE_OPTIONS} from '@/widgets/theme';
 import {OnlineSwitch} from './Stage';
-import type {Condition, Offset, Position, Rule} from '@/widgets/types';
+import type {Condition, DesktopAnimation, DialogEffect, MobileAnimation, Offset, Position, Rule} from '@/widgets/types';
 import {Group, Section, SelectRow, SwitchRow, TextRow, type SectionProps} from './kit';
 
 const OFFSETS: [string, string][] = [['default', 'По умолчанию'], ['small', 'Меньше'], ['large', 'Больше']];
@@ -23,6 +23,44 @@ function Swatch({background, selected, label, onClick}: {background: string; sel
 }
 
 const MOBILE_COLORS = ['#2f324a', '#e5484d', '#e5558c', '#a855c7', '#7c5cd6', '#4f5bd5', '#1e88ff', '#0ea5e9', '#06b6d4', '#14a38b', '#22a559', '#65b72e', '#d4a80f', '#f59e0b', '#f2700f', '#d9482b', '#8d6e63', '#6b7280'];
+
+/** Whole-number field that keeps free typing and applies the value only when it is inside the allowed range (clamped on blur). */
+function NumberRow({label, value, min, max, unit, hint, onChange}: {label: string; value: number; min: number; max: number; unit: string; hint?: string; onChange: (value: number) => void}) {
+    const [text, setText] = useState(String(value));
+    useEffect(() => setText(String(value)), [value]);
+    const id = useId();
+    const commit = () => {const n = Math.min(max, Math.max(min, Math.round(Number(text) || min))); setText(String(n)); onChange(n);};
+    return <div className="grid gap-2"><Label htmlFor={id}>{label}</Label>
+        <div className="flex items-center gap-2"><Input id={id} type="number" inputMode="numeric" min={min} max={max} className="w-32" autoComplete="off" value={text}
+            onChange={e => {setText(e.target.value); const n = Number(e.target.value); if (e.target.value !== '' && Number.isInteger(n) && n >= min && n <= max) onChange(n);}} onBlur={commit}/><span className="text-muted-foreground text-sm">{unit}</span></div>
+        {hint && <p className="text-muted-foreground text-xs">{hint}</p>}</div>;
+}
+
+const INTERVAL_HINT = '0 — анимация идёт непрерывно. Больше нуля: один полный цикл, затем пауза на заданное число секунд.';
+const MOBILE_DIALOG_OPTIONS = DIALOG_OPTIONS.filter(([key]) => key !== 'bounce');
+
+function AnimationGroup({draft, edit, device}: Pick<SectionProps, 'draft' | 'edit'> & {device: 'desktop' | 'mobile'}) {
+    const desktop = device === 'desktop';
+    const d = {...DEFAULT_DESKTOP_ANIMATION, ...draft.design.desktop.animation} as DesktopAnimation;
+    const m = {...DEFAULT_MOBILE_ANIMATION, ...draft.design.mobile.animation} as MobileAnimation;
+    const round = !desktop || draft.design.desktop.shape === 'round';
+    const setDesktop = (patch: Partial<DesktopAnimation>) => edit(x => {x.design.desktop.animation = {...DEFAULT_DESKTOP_ANIMATION, ...x.design.desktop.animation, ...patch};});
+    const setMobile = (patch: Partial<MobileAnimation>) => edit(x => {x.design.mobile.animation = {...DEFAULT_MOBILE_ANIMATION, ...x.design.mobile.animation, ...patch};});
+    const a = desktop ? d : m;
+    const interval = a.interval_seconds;
+    const patch = (value: Partial<DesktopAnimation & MobileAnimation>) => desktop ? setDesktop(value) : setMobile(value);
+    return <Group title="Анимация">
+        {desktop && round && <SelectRow label="При наведении" value={d.hover} options={HOVER_OPTIONS} onChange={value => setDesktop({hover: value as DesktopAnimation['hover']})}/>}
+        {desktop && !round
+            ? <SelectRow label="Анимация покоя" value={d.rect_idle} options={RECT_IDLE_OPTIONS} hint="Привлекает внимание, пока кнопку не нажали." onChange={value => setDesktop({rect_idle: value as DesktopAnimation['rect_idle']})}/>
+            : <SelectRow label="Анимация покоя" value={a.idle} options={IDLE_OPTIONS} hint="Привлекает внимание, пока кнопку не нажали." onChange={value => patch({idle: value as DesktopAnimation['idle']})}/>}
+        <NumberRow label="Интервал" value={interval} min={0} max={60} unit="сек" hint={INTERVAL_HINT} onChange={value => patch({interval_seconds: value})}/>
+        {round ? <>
+            <SelectRow label="Эффект" value={a.dialog_animation} options={desktop ? DIALOG_OPTIONS : MOBILE_DIALOG_OPTIONS} hint="Как окно чата появляется и скрывается у кнопки." onChange={value => patch({dialog_animation: value as DialogEffect})}/>
+            {a.dialog_animation !== 'none' && <NumberRow label="Длительность" value={a.dialog_ms} min={100} max={2000} unit="мс" onChange={value => patch({dialog_ms: value})}/>}
+        </> : <p className="text-muted-foreground text-xs">Окно чата выезжает из прямоугольной кнопки. Для круглой кнопки доступны эффекты появления окна.</p>}
+    </Group>;
+}
 
 function IconPicker({value, background, to, onPick}: {value: string; background: string; to: string; onPick: (key: string) => void}) {
     return <div role="group" aria-label="Иконка кнопки" className="flex flex-wrap gap-2.5">{Object.entries(ICONS).map(([key, icon]) => <Button key={key} type="button" variant="ghost" size="icon" title={icon.title} aria-label={`Иконка: ${icon.title}`} aria-pressed={value === key} onClick={() => onPick(key)}
@@ -53,6 +91,7 @@ export function DesignSection({draft, edit, device, setDevice, online, setOnline
                 <Group title="Иконка кнопки">
                     <IconPicker value={design.icon} background={paint(draft)} to={design.color.mode === 'solid' ? design.color.from : design.color.to} onPick={key => edit(d => {d.design.icon = key;})}/>
                 </Group>
+                <AnimationGroup draft={draft} edit={edit} device="desktop"/>
                 <Group title="Шрифт">
                     <SelectRow label="Гарнитура" value={design.font.family} options={FONTS.map(f => [f, f] as [string, string])} onChange={value => edit(d => {d.design.font.family = value;})}/>
                     <SelectRow label="Размер" value={String(design.font.size)} options={[11, 12, 13, 14, 15, 16].map(n => [String(n), `${n} px`] as [string, string])} onChange={value => edit(d => {d.design.font.size = Number(value);})}/>
@@ -96,6 +135,7 @@ export function DesignSection({draft, edit, device, setDevice, online, setOnline
                 <Group title="Иконка кнопки">
                     <IconPicker value={design.icon} background={mobile.use_desktop_color ? paint(draft) : mobile.color} to={mobile.use_desktop_color ? (color.mode === 'solid' ? color.from : color.to) : mobile.color} onPick={key => edit(d => {d.design.icon = key;})}/>
                 </Group>
+                <AnimationGroup draft={draft} edit={edit} device="mobile"/>
                 <Group title="Цвет кнопки">
                     <label className="flex items-center gap-2 text-sm"><Checkbox aria-label="Использовать цвет виджета для компьютера" checked={mobile.use_desktop_color} onCheckedChange={checked => edit(d => {d.design.mobile.use_desktop_color = checked === true;})}/>Использовать цвет виджета для компьютера</label>
                     <div className={cn('flex flex-wrap items-center gap-2.5', mobile.use_desktop_color && 'pointer-events-none opacity-50')} aria-disabled={mobile.use_desktop_color}>

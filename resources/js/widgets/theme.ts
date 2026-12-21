@@ -1,4 +1,4 @@
-import type {Position, WidgetConfig} from './types';
+import type {DesktopAnimation, DialogEffect, HoverEffect, MobileAnimation, Position, WidgetConfig} from './types';
 
 /** Gradient presets of the design editor: [from, to]. */
 export const GRADIENTS: [string, string][] = [
@@ -91,20 +91,86 @@ export function launcherInner(c: WidgetConfig, online: boolean, shape: 'rect' | 
     const title = online ? c.design.texts.online_title : c.design.texts.offline_title;
     return `<span class="aw-label-text">${esc(title)}</span><span class="aw-label-ico">${iconSvg(c.design.icon, 22)}</span>`;
 }
-/** The mobile launcher is always round. */
-export function launcherClass(c: WidgetConfig, mobile: boolean): string {
-    if (mobile) {
-        const m = c.design.mobile;
-        return `aw-launch aw-m-round aw-m-${m.position} aw-off-${m.round_offset}`;
-    }
-    const d = c.design.desktop;
-    return `aw-launch aw-${d.shape} aw-${d.position} aw-off-${d.round_offset}`;
-}export function windowClass(c: WidgetConfig, mobile: boolean): string {
-    if (mobile) return 'aw-frame aw-mobile';
-    const side = c.design.desktop.position.includes('left') ? 'left' : c.design.desktop.position === 'bottom_center' ? 'center' : 'right';
-    return `aw-frame aw-win-${side}`;
+export const HOVER_OPTIONS: [string, string][] = [['none', 'Без анимации'], ['dialog', 'Всплывающий диалог'], ['shadow', 'Тень'], ['scale', 'Увеличение'], ['fade', 'Выцветание']];
+export const IDLE_OPTIONS: [string, string][] = [['none', 'Без анимации'], ['waves', 'Волны'], ['pulse', 'Пульсация'], ['scale', 'Увеличение'], ['wobble', 'Колебание'], ['shake', 'Тряска'], ['jelly', 'Желе'], ['spin', 'Вращение иконки']];
+export const RECT_IDLE_OPTIONS: [string, string][] = [['none', 'Без анимации'], ['scale', 'Лёгкое увеличение'], ['pulse', 'Пульсация'], ['shake', 'Вибрация']];
+export const DIALOG_OPTIONS: [string, string][] = [['none', 'Без анимации'], ['fade', 'Плавное появление'], ['slide_up', 'Снизу вверх'], ['slide_down', 'Сверху вниз'], ['slide_side', 'Сбоку'], ['zoom', 'Увеличение из точки'], ['bounce', 'Пружина']];
+
+/** Length of one idle cycle in ms; must match the CSS durations below. */
+export const IDLE_MS: Record<string, number> = {waves: 1600, pulse: 1400, scale: 1400, wobble: 1400, shake: 900, jelly: 1400, spin: 2400, bounce: 1200};
+export const RECT_IDLE_MS: Record<string, number> = {scale: 1400, pulse: 1400, shake: 900};
+
+export const DEFAULT_DESKTOP_ANIMATION: DesktopAnimation = {hover: 'dialog', idle: 'none', rect_idle: 'none', interval_seconds: 0, dialog_animation: 'zoom', dialog_ms: 300};
+export const DEFAULT_MOBILE_ANIMATION: MobileAnimation = {idle: 'none', interval_seconds: 0, dialog_animation: 'slide_up', dialog_ms: 300};
+
+export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const shapeOf = (c: WidgetConfig, mobile: boolean): 'rect' | 'round' => mobile ? 'round' : c.design.desktop.shape;
+
+/** What the launcher button does while idle and on hover. Missing groups of older configurations fall back to the defaults. */
+export function buttonAnimation(c: WidgetConfig, mobile: boolean) {
+    const shape = shapeOf(c, mobile);
+    const d = {...DEFAULT_DESKTOP_ANIMATION, ...c.design.desktop.animation};
+    const m = {...DEFAULT_MOBILE_ANIMATION, ...c.design.mobile.animation};
+    const idle = mobile ? m.idle : shape === 'rect' ? d.rect_idle : d.idle;
+    const table = shape === 'rect' ? RECT_IDLE_MS : IDLE_MS;
+    return {shape, hover: mobile ? 'none' as HoverEffect : d.hover, idle, interval: Math.max(0, Math.min(60, Number(mobile ? m.interval_seconds : d.interval_seconds) || 0)), ms: table[idle] ?? 0};
 }
 
+export function dialogAnimation(c: WidgetConfig, mobile: boolean): {name: DialogEffect; ms: number} {
+    const a = mobile ? {...DEFAULT_MOBILE_ANIMATION, ...c.design.mobile.animation} : {...DEFAULT_DESKTOP_ANIMATION, ...c.design.desktop.animation};
+    if (!mobile && c.design.desktop.shape === 'rect') return {name: 'none', ms: 0}; // The rectangular window rises out of its bar (aw-rise).
+    return {name: a.dialog_animation, ms: Math.max(100, Math.min(2000, Number(a.dialog_ms) || 300))};
+}
+/** How long the window stays in the DOM after closing so the hide animation can play. */
+export function leaveMs(c: WidgetConfig, mobile: boolean): number {
+    const a = dialogAnimation(c, mobile);
+    return a.name === 'none' || reducedMotion() ? 0 : a.ms;
+}
+const sideOf = (c: WidgetConfig) => c.design.desktop.position.includes('left') ? 'left' : c.design.desktop.position === 'bottom_center' ? 'center' : 'right';
+/** CSS custom properties of the chat window (duration, start transform, origin). */
+export function windowVars(c: WidgetConfig, mobile: boolean): Record<string, string> {
+    const a = dialogAnimation(c, mobile);
+    if (a.name === 'none' && !mobile && c.design.desktop.shape === 'rect') return {};
+    const left = mobile ? c.design.mobile.position === 'left' : sideOf(c) === 'left';
+    const origin = mobile ? 'center bottom' : `${sideOf(c) === 'center' ? 'center' : left ? 'left' : 'right'} bottom`;
+    const from: Record<string, string> = mobile
+        ? {fade: 'none', slide_up: 'translateY(100%)', slide_down: 'translateY(-100%)', slide_side: left ? 'translateX(-100%)' : 'translateX(100%)', zoom: 'scale(0.6)'}
+        : {fade: 'none', slide_up: 'translateY(32px)', slide_down: 'translateY(-32px)', slide_side: left ? 'translateX(-48px)' : 'translateX(48px)', zoom: 'scale(0.5)'};
+    return {'--ms': `${a.ms}ms`, '--from': from[a.name] ?? 'none', '--origin': origin};
+}
+/** Starts the idle animation of the launcher: endless for interval 0, otherwise one full cycle followed by a pause. Returns a stop function. */
+export function startIdle(el: HTMLElement, c: WidgetConfig, mobile: boolean): () => void {
+    const a = buttonAnimation(c, mobile);
+    if (a.idle === 'none' || !a.ms || reducedMotion()) return () => undefined;
+    const cls = (a.shape === 'rect' ? 'aw-ri-' : 'aw-i-') + a.idle;
+    if (a.interval <= 0) {el.classList.add(cls); return () => el.classList.remove(cls);}
+    let timer = 0;
+    el.classList.add('aw-once');
+    const cycle = () => {
+        el.classList.add(cls);
+        timer = window.setTimeout(() => {el.classList.remove(cls); timer = window.setTimeout(cycle, a.interval * 1000);}, a.ms);
+    };
+    cycle();
+    return () => {window.clearTimeout(timer); el.classList.remove(cls, 'aw-once');};
+}
+
+/** The mobile launcher is always round. */
+export function launcherClass(c: WidgetConfig, mobile: boolean): string {
+    const a = buttonAnimation(c, mobile);
+    const hover = a.shape === 'round' ? ` aw-h-${a.hover}` : '';
+    if (mobile) {
+        const m = c.design.mobile;
+        return `aw-launch aw-m-round aw-m-${m.position} aw-off-${m.round_offset}${hover}`;
+    }
+    const d = c.design.desktop;
+    return `aw-launch aw-${d.shape} aw-${d.position} aw-off-${d.round_offset}${hover}`;
+}
+export function windowClass(c: WidgetConfig, mobile: boolean): string {
+    const a = dialogAnimation(c, mobile);
+    const effect = a.name === 'none' && !mobile && c.design.desktop.shape === 'rect' ? '' : ` aw-dlg aw-dlg-${a.name}`;
+    if (mobile) return 'aw-frame aw-mobile' + effect;
+    return `aw-frame aw-win-${sideOf(c)}${effect}`;
+}
 export const STATIC_CSS = `
 .aw-root{font-family:var(--aw-font);font-size:var(--aw-size);font-weight:var(--aw-weight);font-style:var(--aw-fstyle);line-height:1.4;color:#1b1f23}
 .aw-root *,.aw-root *::before,.aw-root *::after{box-sizing:border-box}
@@ -136,7 +202,44 @@ export const STATIC_CSS = `
 .aw-win-right{right:30px}.aw-win-left{left:30px}.aw-win-center{left:50%;margin-left:-168px}
 .aw-frame.aw-mobile{inset:0;width:100%;height:100dvh;max-height:none;border-radius:0}
 @keyframes aw-rise{from{transform:translateY(calc(100% - 40px))}to{transform:translateY(0)}}
-@media(prefers-reduced-motion:reduce){.aw-frame.aw-open{animation:none}.aw-launch{transition:none}}
+.aw-launch.aw-h-none:hover,.aw-launch.aw-h-dialog:hover{transform:none}
+.aw-launch.aw-h-shadow:hover{transform:none;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.aw-launch.aw-h-scale:hover{transform:scale(1.1)}
+.aw-launch.aw-h-fade:hover{transform:none;opacity:.7}
+.aw-i-waves{animation:aw-waves 1.6s ease-out infinite}
+.aw-i-pulse{animation:aw-pulse 1.4s ease-in-out infinite}
+.aw-i-scale{animation:aw-scaleBtn 1.4s ease-in-out infinite}
+.aw-i-wobble{animation:aw-wobble 1.4s ease-in-out infinite}
+.aw-i-shake{animation:aw-shake .9s ease-in-out infinite}
+.aw-i-jelly{animation:aw-jelly 1.4s ease-in-out infinite}
+.aw-i-spin svg{animation:aw-spinIcon 2.4s linear infinite;transform-origin:50% 50%}
+.aw-i-bounce{animation:aw-bounce 1.2s ease-out infinite}
+.aw-ri-scale{animation:aw-rect-scale 1.4s ease-in-out infinite}
+.aw-ri-pulse{animation:aw-rect-pulse 1.4s ease-in-out infinite}
+.aw-ri-shake{animation:aw-rect-shake .9s ease-in-out infinite}
+.aw-rect.aw-bottom_left,.aw-rect.aw-bottom_center,.aw-rect.aw-bottom_right{transform-origin:50% 100%}
+.aw-rect.aw-side_bottom_right,.aw-rect.aw-side_center_right{transform-origin:100% 50%}
+.aw-rect.aw-side_bottom_left,.aw-rect.aw-side_center_left{transform-origin:0 50%}
+.aw-launch.aw-once,.aw-launch.aw-once svg{animation-iteration-count:1}
+@keyframes aw-waves{0%{box-shadow:0 0 0 0 rgba(61,175,204,.55)}100%{box-shadow:0 0 0 22px rgba(61,175,204,0)}}
+@keyframes aw-pulse{0%,40%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(61,175,204,0)}12%{transform:scale(1.16);box-shadow:0 0 0 8px rgba(61,175,204,.28)}24%{transform:scale(1.02);box-shadow:0 0 0 0 rgba(61,175,204,0)}32%{transform:scale(1.1);box-shadow:0 0 0 6px rgba(61,175,204,.2)}}
+@keyframes aw-scaleBtn{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+@keyframes aw-wobble{0%,100%{transform:rotate(0deg)}25%{transform:rotate(-10deg)}75%{transform:rotate(10deg)}}
+@keyframes aw-shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+@keyframes aw-jelly{0%,100%{transform:scale(1,1)}30%{transform:scale(1.15,.85)}50%{transform:scale(.9,1.1)}70%{transform:scale(1.05,.95)}}
+@keyframes aw-spinIcon{from{transform:perspective(160px) rotateY(0deg)}to{transform:perspective(160px) rotateY(360deg)}}
+@keyframes aw-bounce{0%,100%{transform:translateY(0)}35%{transform:translateY(-14px)}60%{transform:translateY(0)}78%{transform:translateY(-5px)}}
+@keyframes aw-rect-scale{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+@keyframes aw-rect-pulse{0%,40%,100%{transform:scale(1);box-shadow:0 12px 14px 8px rgba(0,0,0,.17),0 0 0 0 rgba(61,175,204,0)}12%{transform:scale(1.03);box-shadow:0 12px 14px 8px rgba(0,0,0,.17),0 0 0 8px rgba(61,175,204,.28)}24%{transform:scale(1.01);box-shadow:0 12px 14px 8px rgba(0,0,0,.17),0 0 0 0 rgba(61,175,204,0)}32%{transform:scale(1.02);box-shadow:0 12px 14px 8px rgba(0,0,0,.17),0 0 0 6px rgba(61,175,204,.2)}}
+@keyframes aw-rect-shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-3px)}40%,80%{transform:translateX(3px)}}
+.aw-frame.aw-open.aw-dlg{animation:aw-dialog-in var(--ms,300ms) cubic-bezier(.22,1,.36,1) both;transform-origin:var(--origin,center bottom)}
+.aw-frame.aw-open.aw-dlg.aw-dlg-bounce{animation:aw-dialog-bounce var(--ms,300ms) ease-out both}
+.aw-frame.aw-open.aw-dlg.aw-leave{animation:aw-dialog-out var(--ms,300ms) ease-in both;pointer-events:none}
+.aw-frame.aw-open.aw-dlg.aw-dlg-none{animation:none}
+@keyframes aw-dialog-in{from{opacity:0;transform:var(--from,none)}to{opacity:1;transform:none}}
+@keyframes aw-dialog-out{from{opacity:1;transform:none}to{opacity:0;transform:var(--from,none)}}
+@keyframes aw-dialog-bounce{0%{opacity:0;transform:scale(.3)}55%{opacity:1;transform:scale(1.08)}78%{transform:scale(.97)}100%{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.aw-frame.aw-open,.aw-frame.aw-open.aw-dlg,.aw-frame.aw-open.aw-dlg.aw-leave{animation:none!important}.aw-launch,.aw-launch svg{animation:none!important;transition:none}}
 .aw-bubble{position:fixed;z-index:2147483645;max-width:260px;padding:12px 16px;border-radius:14px 14px 0 14px;background:#fff;color:#1b1f23;box-shadow:0 8px 24px rgba(0,0,0,.22);font:15px/1.4 var(--aw-font);cursor:pointer;white-space:pre-wrap;overflow-wrap:anywhere}
 .aw-win{position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:#fff;color:#1b1f23;overflow:hidden;border-radius:8px 8px 0 0}
 .aw-win.aw-dark{background:#1d2027;color:#e8eaed}

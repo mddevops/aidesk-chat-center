@@ -1,10 +1,13 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef} from 'react';
 import {BookOpen, ChevronLeft, ChevronRight, Copy, Link2, Lock, Navigation, RotateCw, Share} from 'lucide-react';
 import {Switch} from '@/components/ui/switch';
 import {Label} from '@/components/ui/label';
-import {launcherClass, launcherInner, rootVars, STATIC_CSS, windowClass} from '@/widgets/theme';
+import {buttonAnimation, launcherClass, launcherInner, rootVars, STATIC_CSS, windowClass, windowVars} from '@/widgets/theme';
 import {WidgetRuntime, type PreviewView} from '@/widgets/WidgetRuntime';
 import type {WidgetConfig} from '@/widgets/types';
+import {useDialog, useIdle} from './animation';
+
+const hoverOpens = (config: WidgetConfig) => {const a = buttonAnimation(config, false); return a.shape === 'round' && a.hover === 'dialog';};
 
 function useShown(config: WidgetConfig, online: boolean) {
     return useMemo(() => ({...config, online}), [config, online]);
@@ -16,17 +19,20 @@ export function OnlineSwitch({online, onChange}: {online: boolean; onChange: (va
 
 /** Live preview block: the same launcher markup, stylesheet and chat window component the visitor gets on the website. Sends no requests. */
 export function Stage({config, view, online, onOnlineChange, startOpen = true}: {config: WidgetConfig; view: PreviewView; online: boolean; onOnlineChange: (value: boolean) => void; startOpen?: boolean}) {
-    const [open, setOpen] = useState(startOpen);
-    useEffect(() => setOpen(startOpen), [startOpen, view]);
     const shown = useShown(config, online);
+    const {open, leaving, show, hide, jump} = useDialog(shown, false, startOpen, false);
+    useEffect(() => jump(startOpen), [startOpen, view, jump]);
+    const button = useRef<HTMLButtonElement>(null);
+    const hidden = open && !leaving;
+    useIdle(button, shown, false, hidden);
     const label = online ? config.design.texts.online_title : config.design.texts.offline_title;
     return <div className="space-y-3">
         <div className="flex items-center justify-between gap-3"><h2 className="text-sm font-medium">Предпросмотр</h2><OnlineSwitch online={online} onChange={onOnlineChange}/></div>
         <div className="aw-root bg-muted/40 relative mx-auto overflow-hidden rounded-xl border" style={{...rootVars(shown), height: 560}}>
             <style>{STATIC_CSS}</style>
             <div aria-hidden="true" className="space-y-3 p-6 opacity-60"><div className="bg-border h-4 w-1/3 rounded"/><div className="bg-border h-3 w-4/5 rounded"/><div className="bg-border h-3 w-3/5 rounded"/><div className="bg-border mt-6 h-24 rounded"/></div>
-            <button type="button" aria-label={label} className={launcherClass(shown, false) + (open ? ' aw-hidden' : '')} style={{position: 'absolute'}} onClick={() => setOpen(true)} dangerouslySetInnerHTML={{__html: launcherInner(shown, online, config.design.desktop.shape)}}/>
-            {open && <div className={windowClass(shown, false) + ' aw-open'} style={{position: 'absolute'}}><WidgetRuntime configuration={shown} preview previewView={view} embedded onClose={() => setOpen(false)}/></div>}
+            <button ref={button} type="button" aria-label={label} className={launcherClass(shown, false) + (hidden ? ' aw-hidden' : '')} style={{position: 'absolute'}} onClick={show} onMouseEnter={() => {if (hoverOpens(shown)) show();}} dangerouslySetInnerHTML={{__html: launcherInner(shown, online, config.design.desktop.shape)}}/>
+            {open && <div className={windowClass(shown, false) + ' aw-open' + (leaving ? ' aw-leave' : '')} style={{position: 'absolute', ...windowVars(shown, false)}}><WidgetRuntime configuration={shown} preview previewView={view} embedded onClose={hide}/></div>}
         </div>
         <p className="text-muted-foreground text-center text-xs">Без создания сессий, сообщений и обращений</p>
     </div>;
@@ -34,20 +40,26 @@ export function Stage({config, view, online, onOnlineChange, startOpen = true}: 
 
 /** Desktop design preview: the widget sits at the bottom of the screen exactly like on an installed site. */
 export function LiveWidget({config, online}: {config: WidgetConfig; online: boolean}) {
-    const [open, setOpen] = useState(false);
     const shown = useShown(config, online);
+    const {open, leaving, show, hide} = useDialog(shown, false, false, true);
+    const button = useRef<HTMLButtonElement>(null);
+    const hidden = open && !leaving;
+    useIdle(button, shown, false, hidden);
     const label = online ? config.design.texts.online_title : config.design.texts.offline_title;
     return <div className="aw-root" style={rootVars(shown)} data-live-widget="">
         <style>{STATIC_CSS}</style>
-        <button type="button" aria-label={label} className={launcherClass(shown, false) + (open ? ' aw-hidden' : '')} style={{zIndex: 40}} onClick={() => setOpen(true)} dangerouslySetInnerHTML={{__html: launcherInner(shown, online, config.design.desktop.shape)}}/>
-        {open && <div className={windowClass(shown, false) + ' aw-open'} style={{zIndex: 39}}><WidgetRuntime configuration={shown} preview previewView="chat" embedded onClose={() => setOpen(false)}/></div>}
+        <button ref={button} type="button" aria-label={label} className={launcherClass(shown, false) + (hidden ? ' aw-hidden' : '')} style={{zIndex: 40}} onClick={show} onMouseEnter={() => {if (hoverOpens(shown)) show();}} dangerouslySetInnerHTML={{__html: launcherInner(shown, online, config.design.desktop.shape)}}/>
+        {open && <div className={windowClass(shown, false) + ' aw-open' + (leaving ? ' aw-leave' : '')} style={{zIndex: 39, ...windowVars(shown, false)}}><WidgetRuntime configuration={shown} preview previewView="chat" embedded onClose={hide}/></div>}
     </div>;
 }
 
 /** Mobile design preview: an iPhone-like device with the round launcher in the page corner; the chat opens full screen inside it. */
 export function PhoneStage({config, online, onOnlineChange}: {config: WidgetConfig; online: boolean; onOnlineChange: (value: boolean) => void}) {
-    const [open, setOpen] = useState(false);
     const shown = useShown(config, online);
+    const {open, leaving, show, hide} = useDialog(shown, true, false, true);
+    const button = useRef<HTMLButtonElement>(null);
+    const hidden = open && !leaving;
+    useIdle(button, shown, true, hidden);
     const label = online ? config.design.texts.online_title : config.design.texts.offline_title;
     return <div className="space-y-3">
         <div className="flex items-center justify-between gap-3"><h2 className="text-sm font-medium">Предпросмотр</h2><OnlineSwitch online={online} onChange={onOnlineChange}/></div>
@@ -78,8 +90,8 @@ export function PhoneStage({config, online, onOnlineChange}: {config: WidgetConf
                     </div>
                     <div className="aw-root absolute inset-0" style={rootVars(shown)}>
                         <style>{STATIC_CSS}</style>
-                        <button type="button" aria-label={label} className={launcherClass(shown, true) + (open ? ' aw-hidden' : '')} style={{position: 'absolute'}} onClick={() => setOpen(true)} dangerouslySetInnerHTML={{__html: launcherInner(shown, online, 'round')}}/>
-                        {open && <div className={windowClass(shown, true) + ' aw-open'} style={{position: 'absolute', height: '100%', borderRadius: 0}}><WidgetRuntime configuration={shown} preview previewView="chat" embedded compact onClose={() => setOpen(false)}/></div>}
+                        <button ref={button} type="button" aria-label={label} className={launcherClass(shown, true) + (hidden ? ' aw-hidden' : '')} style={{position: 'absolute'}} onClick={show} dangerouslySetInnerHTML={{__html: launcherInner(shown, online, 'round')}}/>
+                        {open && <div className={windowClass(shown, true) + ' aw-open' + (leaving ? ' aw-leave' : '')} style={{position: 'absolute', height: '100%', borderRadius: 0, ...windowVars(shown, true)}}><WidgetRuntime configuration={shown} preview previewView="chat" embedded compact onClose={hide}/></div>}
                     </div>
                 </div>
                 <div className="absolute inset-x-0 bottom-0 bg-[#F8F8F9]" style={{height: 82}}>
