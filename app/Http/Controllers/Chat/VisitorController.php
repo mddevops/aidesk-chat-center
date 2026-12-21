@@ -136,7 +136,17 @@ class VisitorController extends Controller
 
     private function conversation(Request $request): ?Conversation
     {
-        return Conversation::where('visitor_session_id', $request->attributes->get('visitor_session')->id)->first();
+        // The newest dialog of this browser session; older closed ones are served by previous().
+        return Conversation::where('visitor_session_id', $request->attributes->get('visitor_session')->id)->orderByDesc('id')->first();
+    }
+
+    /** Public messages of the closed dialogs that came before the current one, oldest first. */
+    public function previous(Request $request)
+    {
+        $ids = Conversation::where('visitor_session_id', $request->attributes->get('visitor_session')->id)->orderByDesc('id')->pluck('public_id', 'id')->slice(1);
+        $messages = $ids->isEmpty() ? collect() : Message::with(['attachments', 'operator:id,name,avatar_seed,avatar_path'])->whereIn('conversation_id', $ids->keys())->where('kind', 'message')->orderByDesc('id')->limit(100)->get()->reverse()->values();
+
+        return response()->json(['data' => $messages->map(fn ($message) => [...ChatPayload::visitorMessage($message), 'dialog' => $ids[$message->conversation_id]])]);
     }
 
     public function current(Request $request)
@@ -161,7 +171,7 @@ class VisitorController extends Controller
         $hasMore = $messages->count() > 100;
         $messages = $messages->take(100);
 
-        return response()->json(['data' => $messages->map(fn ($message) => [...ChatPayload::visitorMessage($message), 'delivery_status' => $message->sender_type === 'visitor' && $message->sequence <= $readHead ? 'read' : 'stored']), 'meta' => ['operator_read_sequence' => $readHead, 'last_sequence' => $conversation?->last_public_sequence ?? 0, 'next_after_sequence' => $messages->last()?->sequence ?? (int) ($data['after_sequence'] ?? 0), 'has_more' => $hasMore]]);
+        return response()->json(['data' => $messages->map(fn ($message) => [...ChatPayload::visitorMessage($message), 'delivery_status' => $message->sender_type === 'visitor' && $message->sequence <= $readHead ? 'read' : 'stored']), 'meta' => ['conversation_id' => $conversation?->public_id, 'operator_read_sequence' => $readHead, 'last_sequence' => $conversation?->last_public_sequence ?? 0, 'next_after_sequence' => $messages->last()?->sequence ?? (int) ($data['after_sequence'] ?? 0), 'has_more' => $hasMore]]);
     }
 
     public function send(Request $request, SendMessage $action)
@@ -190,7 +200,7 @@ class VisitorController extends Controller
                 throw new ChatException('invalid_credential', 'Сессия посетителя недействительна.', 401);
             }
             Organization::whereKey($session->organization_id)->lockForUpdate()->firstOrFail();
-            $conversation = Conversation::where('visitor_session_id', $session->id)->lockForUpdate()->first();
+            $conversation = Conversation::where('visitor_session_id', $session->id)->orderByDesc('id')->lockForUpdate()->first();
             if (! $conversation) {
                 throw new ChatException('conversation_required', 'Оценить можно только начатый диалог.', 409);
             }
@@ -226,30 +236,35 @@ class VisitorController extends Controller
     private function acknowledge(Request $request, string $key)
     {
         $data = $request->validate([$key => ['required', 'integer', 'min:0']]);
-        $session = DB::transaction(function () use ($request, $data, $key) {
+        $value = DB::transaction(function () use ($request, $data, $key) {
             $session = VisitorSession::whereKey($request->attributes->get('visitor_session')->id)->lockForUpdate()->firstOrFail();
             if ($session->revoked_at || $session->expires_at->isPast()) {
                 throw new ChatException('invalid_credential', 'Сессия посетителя недействительна.', 401);
             }
             Organization::whereKey($session->organization_id)->lockForUpdate()->firstOrFail();
-            $conversation = Conversation::where('visitor_session_id', $session->id)->lockForUpdate()->first();
+            // Markers belong to the newest dialog: sequences restart in every conversation.
+            $conversation = Conversation::where('visitor_session_id', $session->id)->orderByDesc('id')->lockForUpdate()->first();
             if ($data[$key] > ($conversation?->last_public_sequence ?? 0)) {
                 throw ValidationException::withMessages([$key => 'Сообщение ещё не сохранено.']);
             }
-            $session->$key = max($session->$key, $data[$key]);
-            if ($key === 'last_read_sequence') {
-                $session->last_delivered_sequence = max($session->last_delivered_sequence, $session->last_read_sequence);
+            if (! $conversation) {
+                return 0;
             }
-            $changed = $session->isDirty(['last_read_sequence', 'last_delivered_sequence']);
-            $session->save();
-            if ($changed && $conversation) {
+            $column = 'visitor_'.$key;
+            $conversation->$column = max((int) $conversation->$column, $data[$key]);
+            if ($key === 'last_read_sequence') {
+                $conversation->visitor_last_delivered_sequence = max((int) $conversation->visitor_last_delivered_sequence, (int) $conversation->visitor_last_read_sequence);
+            }
+            $changed = $conversation->isDirty(['visitor_last_read_sequence', 'visitor_last_delivered_sequence']);
+            $conversation->save();
+            if ($changed) {
                 NotifyReceipt::record($conversation);
             }
 
-            return $session;
+            return (int) $conversation->$column;
         }, 3);
 
-        return response()->json(['data' => [$key => $session->$key]]);
+        return response()->json(['data' => [$key => $value]]);
     }
 
     public function revoke(Request $request)
@@ -276,8 +291,8 @@ class VisitorController extends Controller
         $session = $request->attributes->get('visitor_session');
         $message = $file->message_id ? Message::findOrFail($file->message_id) : null;
         if ($message) {
-            $conversation = $this->conversation($request);
-            abort_unless($conversation && $message->kind === 'message' && (int) $message->conversation_id === $conversation->id, 404);
+            // Files of earlier dialogs of the same browser session stay downloadable.
+            abort_unless($message->kind === 'message' && Conversation::where('visitor_session_id', $session->id)->whereKey($message->conversation_id)->exists(), 404);
         } else {
             abort_unless((int) $file->visitor_session_id === $session->id, 404);
         }

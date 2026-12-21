@@ -3,6 +3,7 @@
 use App\Enums\Role;
 use App\Jobs\SendChannelNotification;
 use App\Models\Channel;
+use App\Models\ChatEvent;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\ConversationRating;
@@ -479,4 +480,77 @@ it('keeps requiring identity before the first message when the widget asks for c
     $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
     $this->postJson($base.'/messages', ['body' => 'Без формы', 'client_message_id' => (string) Str::uuid()], $headers)->assertForbidden()->assertJsonPath('error.code', 'identity_required');
     expect(Contact::withoutGlobalScopes()->count())->toBe(0);
+});
+
+it('opens a new dialog in the same browser session after the previous one is closed and keeps the earlier dialog as history', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site);
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->assertCreated()->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $first = $this->postJson($base.'/messages', ['body' => 'Первый вопрос', 'client_message_id' => (string) Str::uuid()], $headers)->assertCreated()->json('data');
+    $this->postJson($base.'/delivered', ['last_delivered_sequence' => 1], $headers)->assertOk();
+    $this->getJson($base.'/conversations/previous', $headers)->assertOk()->assertJsonCount(0, 'data');
+
+    $one = Conversation::withoutGlobalScopes()->firstOrFail();
+    $this->actingAs($owner);
+    $this->postJson('/api/v1/conversations/'.$one->id.'/accept', ['version' => $one->version])->assertOk();
+    $this->postJson('/api/v1/conversations/'.$one->id.'/messages', ['body' => 'Ответ оператора', 'client_message_id' => (string) Str::uuid()])->assertCreated();
+    $this->postJson('/api/v1/conversations/'.$one->id.'/transition', ['version' => $one->fresh()->version, 'status' => 'closed'])->assertOk();
+    $this->getJson($base.'/conversations/current', $headers)->assertOk()->assertJsonPath('data.status', 'closed');
+
+    $retry = (string) Str::uuid();
+    $second = $this->postJson($base.'/messages', ['body' => 'Новый вопрос', 'client_message_id' => $retry], $headers)->assertCreated()->json('data');
+    expect($second['sequence'])->toBe(1);
+    $this->postJson($base.'/messages', ['body' => 'Новый вопрос', 'client_message_id' => $retry], $headers)->assertOk()->assertJsonPath('data.id', $second['id']);
+    $this->postJson($base.'/messages', ['body' => 'Другой текст', 'client_message_id' => $retry], $headers)->assertStatus(409);
+    expect(Conversation::withoutGlobalScopes()->count())->toBe(2);
+    $two = Conversation::withoutGlobalScopes()->orderByDesc('id')->firstOrFail();
+    expect($two->contact_id)->toBe($one->contact_id)->and($two->status)->toBe('pending')->and($two->visitor_session_id)->toBe($one->visitor_session_id);
+
+    $this->getJson($base.'/conversations/current', $headers)->assertOk()->assertJsonPath('data.id', $two->public_id)->assertJsonPath('data.status', 'pending');
+    $messages = $this->getJson($base.'/messages', $headers)->assertOk()->assertJsonPath('meta.conversation_id', $two->public_id)->json('data');
+    expect($messages)->toHaveCount(1)->and($messages[0]['body'])->toBe('Новый вопрос');
+    $history = $this->getJson($base.'/conversations/previous', $headers)->assertOk()->json('data');
+    expect(array_column($history, 'body'))->toBe(['Первый вопрос', 'Ответ оператора'])->and(array_unique(array_column($history, 'dialog')))->toBe([$one->public_id]);
+
+    // Read markers belong to the new dialog: the old read position does not mark its messages as read.
+    $this->postJson($base.'/read', ['last_read_sequence' => 1], $headers)->assertOk()->assertJsonPath('data.last_read_sequence', 1);
+    expect((int) $two->fresh()->visitor_last_read_sequence)->toBe(1)->and((int) $one->fresh()->visitor_last_read_sequence)->toBe(0);
+});
+
+it('closes accepted dialogs without messages after the configured time and leaves queued or recent ones alone', function () {
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site);
+    $start = function () use ($base, $site) {
+        $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->json('data.credential');
+        $this->postJson($base.'/messages', ['body' => 'Вопрос', 'client_message_id' => (string) Str::uuid()], ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin])->assertCreated();
+
+        return Conversation::withoutGlobalScopes()->orderByDesc('id')->firstOrFail();
+    };
+    $idle = $start();
+    $recent = $start();
+    $queued = $start();
+    $this->actingAs($owner);
+    foreach ([$idle, $recent] as $conversation) {
+        $this->postJson('/api/v1/conversations/'.$conversation->id.'/accept', ['version' => $conversation->version])->assertOk();
+    }
+    Conversation::withoutGlobalScopes()->whereIn('id', [$idle->id, $queued->id])->update(['last_message_at' => now()->subHours(30)]);
+    Conversation::withoutGlobalScopes()->whereKey($recent->id)->update(['last_message_at' => now()->subHours(3)]);
+
+    $this->artisan('aidesk:close-idle')->assertSuccessful();
+    expect(Conversation::withoutGlobalScopes()->find($idle->id)->status)->toBe('closed')->and(Conversation::withoutGlobalScopes()->find($recent->id)->status)->toBe('open')->and(Conversation::withoutGlobalScopes()->find($queued->id)->status)->toBe('pending');
+    $activity = $this->getJson('/api/v1/conversations/'.$idle->id.'/activities')->assertOk()->json('data.0');
+    expect($activity['actor'])->toBe(['id' => null, 'name' => 'Система'])->and($activity['reason'])->toContain('24');
+    expect(ChatEvent::withoutGlobalScopes()->where('conversation_id', $idle->id)->where('event_type', 'conversation.status_changed')->count())->toBe(1);
+
+    // A channel with the option set to zero never closes dialogs by itself.
+    [$other, $otherSite] = widgetOwner();
+    [, $offBase] = widgetPublished($this, $other, $otherSite, ['options' => ['auto_close_hours' => 0]]);
+    $token = $this->postJson($offBase.'/sessions', [], ['Origin' => $otherSite->origin])->json('data.credential');
+    $this->postJson($offBase.'/messages', ['body' => 'Вопрос', 'client_message_id' => (string) Str::uuid()], ['Authorization' => 'Bearer '.$token, 'Origin' => $otherSite->origin])->assertCreated();
+    $kept = Conversation::withoutGlobalScopes()->orderByDesc('id')->firstOrFail();
+    $this->actingAs($other)->postJson('/api/v1/conversations/'.$kept->id.'/accept', ['version' => $kept->version])->assertOk();
+    Conversation::withoutGlobalScopes()->whereKey($kept->id)->update(['last_message_at' => now()->subDays(10)]);
+    $this->artisan('aidesk:close-idle')->assertSuccessful();
+    expect(Conversation::withoutGlobalScopes()->find($kept->id)->status)->toBe('open');
 });

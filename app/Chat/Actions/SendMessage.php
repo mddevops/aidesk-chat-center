@@ -30,9 +30,14 @@ class SendMessage
             }
             $session = AnonymousContact::ensure($session);
             Organization::whereKey($session->organization_id)->lockForUpdate()->firstOrFail();
-            $conversation = Conversation::where('visitor_session_id', $session->id)->lockForUpdate()->first();
+            // A retry of a message that already started a new dialog must find that dialog, not open one more.
+            $retry = Message::where('sender_key', 'visitor:'.$session->public_id)->where('client_message_id', $data['client_message_id'])->whereIn('conversation_id', Conversation::where('visitor_session_id', $session->id)->select('id'))->value('conversation_id');
+            $conversation = $retry
+                ? Conversation::whereKey($retry)->lockForUpdate()->first()
+                : Conversation::where('visitor_session_id', $session->id)->orderByDesc('id')->lockForUpdate()->first();
             $isNew = false;
-            if (! $conversation) {
+            // The visitor writes after the previous dialog was closed: that is a new dialog in the same browser session.
+            if (! $conversation || (! $retry && $conversation->status === 'closed')) {
                 $isNew = true;
                 $conversation = new Conversation(['channel_id' => $session->channel_id, 'visitor_session_id' => $session->id, 'contact_id' => $session->contact_id]);
                 $conversation->department_id = $session->department_id;

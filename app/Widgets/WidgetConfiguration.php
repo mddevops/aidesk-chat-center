@@ -46,7 +46,7 @@ class WidgetConfiguration
         return [
             'department_ids' => [],
             'name' => 'Чат для сайта',
-            'options' => ['language' => 'ru', 'sounds' => true, 'hide_when_offline' => false, 'deferred_load' => false, 'track_visitors' => false, 'show_agent' => true],
+            'options' => ['language' => 'ru', 'sounds' => true, 'hide_when_offline' => false, 'deferred_load' => false, 'track_visitors' => false, 'show_agent' => true, 'auto_close_hours' => 24],
             'rating' => [
                 'enabled' => true, 'scale' => 2, 'logic' => 'messages', 'after_messages' => 5,
                 'text_before' => 'Насколько вы удовлетворены ответами оператора?',
@@ -186,7 +186,7 @@ class WidgetConfiguration
             'department_ids.*' => ['integer', 'distinct', Rule::exists('departments', 'id')->where('organization_id', $tenant)],
             'name' => ['required', 'string', 'max:100'],
             'options.language' => ['required', Rule::in(['ru'])],
-            'options.sounds' => ['required', 'boolean'], 'options.hide_when_offline' => ['required', 'boolean'], 'options.deferred_load' => ['required', 'boolean'], 'options.track_visitors' => ['sometimes', 'boolean'], 'options.show_agent' => ['sometimes', 'boolean'],
+            'options.sounds' => ['required', 'boolean'], 'options.hide_when_offline' => ['required', 'boolean'], 'options.deferred_load' => ['required', 'boolean'], 'options.track_visitors' => ['sometimes', 'boolean'], 'options.show_agent' => ['sometimes', 'boolean'], 'options.auto_close_hours' => ['sometimes', 'integer', 'between:0,720'],
             'rating.enabled' => ['required', 'boolean'], 'rating.scale' => ['required', Rule::in([2, 3, 5])],
             'rating.logic' => ['required', Rule::in(['messages', 'resolved'])], 'rating.after_messages' => ['required', 'integer', 'between:1,100'],
             'rating.text_before' => ['required', 'string', 'max:160'], 'rating.text_positive' => ['required', 'string', 'max:160'], 'rating.text_negative' => ['required', 'string', 'max:160'],
@@ -262,7 +262,7 @@ class WidgetConfiguration
         return [
             'department_ids' => array_map('intval', $c['department_ids']),
             'name' => trim($c['name']),
-            'options' => ['language' => 'ru', 'sounds' => $bool($c['options']['sounds']), 'hide_when_offline' => $bool($c['options']['hide_when_offline']), 'deferred_load' => $bool($c['options']['deferred_load']), 'track_visitors' => $bool($c['options']['track_visitors'] ?? false), 'show_agent' => $bool($c['options']['show_agent'] ?? true)],
+            'options' => ['language' => 'ru', 'sounds' => $bool($c['options']['sounds']), 'hide_when_offline' => $bool($c['options']['hide_when_offline']), 'deferred_load' => $bool($c['options']['deferred_load']), 'track_visitors' => $bool($c['options']['track_visitors'] ?? false), 'show_agent' => $bool($c['options']['show_agent'] ?? true), 'auto_close_hours' => (int) ($c['options']['auto_close_hours'] ?? 24)],
             'rating' => ['enabled' => $bool($c['rating']['enabled']), 'scale' => (int) $c['rating']['scale'], 'logic' => $c['rating']['logic'], 'after_messages' => (int) $c['rating']['after_messages'],
                 'text_before' => trim($c['rating']['text_before']), 'text_positive' => trim($c['rating']['text_positive']), 'text_negative' => trim($c['rating']['text_negative'])],
             'operators' => ['user_ids' => array_map('intval', $c['operators']['user_ids'])],

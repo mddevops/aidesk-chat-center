@@ -18,7 +18,6 @@ use App\Models\ConversationRead;
 use App\Models\Message;
 use App\Models\Organization;
 use App\Models\User;
-use App\Models\VisitorSession;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -121,9 +120,7 @@ class OperatorController extends Controller
             $messages = $messages->reverse()->values();
         }
 
-        $visitor = VisitorSession::findOrFail($conversation->visitor_session_id);
-
-        return response()->json(['data' => $messages->map(fn ($message) => [...ChatPayload::message($message), 'delivery_status' => $message->sender_type === 'operator' && $message->kind === 'message' ? ($message->sequence <= $visitor->last_read_sequence ? 'read' : ($message->sequence <= $visitor->last_delivered_sequence ? 'delivered' : 'stored')) : 'stored']), 'meta' => ['visitor_last_read_sequence' => $visitor->last_read_sequence, 'visitor_last_delivered_sequence' => $visitor->last_delivered_sequence, 'last_sequence' => $conversation->last_sequence, 'next_after_sequence' => $messages->last()?->sequence ?? (int) ($data['after_sequence'] ?? 0), 'next_before_sequence' => $messages->first()?->sequence, 'has_more' => ! $older && $hasMore, 'has_older' => $older && $hasMore]]);
+        return response()->json(['data' => $messages->map(fn ($message) => [...ChatPayload::message($message), 'delivery_status' => $message->sender_type === 'operator' && $message->kind === 'message' ? ($message->sequence <= $conversation->visitor_last_read_sequence ? 'read' : ($message->sequence <= $conversation->visitor_last_delivered_sequence ? 'delivered' : 'stored')) : 'stored']), 'meta' => ['visitor_last_read_sequence' => (int) $conversation->visitor_last_read_sequence, 'visitor_last_delivered_sequence' => (int) $conversation->visitor_last_delivered_sequence, 'last_sequence' => $conversation->last_sequence, 'next_after_sequence' => $messages->last()?->sequence ?? (int) ($data['after_sequence'] ?? 0), 'next_before_sequence' => $messages->first()?->sequence, 'has_more' => ! $older && $hasMore, 'has_older' => $older && $hasMore]]);
     }
 
     public function send(Request $request, Conversation $conversation, SendMessage $action)

@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode} from 'react';
+import {Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode} from 'react';
 import {ArrowUp, Frown, Meh, RotateCw, Smile, Star, ThumbsDown, ThumbsUp} from 'lucide-react';
 import {visitorEcho} from './realtime';
 import {EMOJI} from './emoji';
@@ -6,7 +6,7 @@ import {renderConsent} from './consent';
 import {isDark, rootVars, STATIC_CSS} from './theme';
 import type {WidgetConfig} from './types';
 
-type Message = {delivery_status: string; created_at: string; id: number; sequence: number; body: string; sender_type: string; operator_name: string | null; operator_avatar_url?: string | null; kind?: string; attachments: {id: number; name: string}[]};
+type Message = {delivery_status: string; created_at: string; id: number; sequence: number; body: string; sender_type: string; operator_name: string | null; operator_avatar_url?: string | null; kind?: string; dialog?: string; attachments: {id: number; name: string}[]};
 type Pending = {client_message_id: string; body: string; attachment_ids: number[]};
 export type PreviewView = 'chat' | 'buttons' | 'rating' | 'contact' | 'consent' | 'offline';
 type Waiter = {resolve: (value: string) => void; reject: () => void};
@@ -84,6 +84,10 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const [busy, setBusy] = useState(false);
     const [live, setLive] = useState(false);
     const [closed, setClosed] = useState(false);
+    // «Начать новый диалог» after the previous one was closed; earlier dialogs stay above as history.
+    const [fresh, setFresh] = useState(false);
+    const [earlier, setEarlier] = useState<Message[]>([]);
+    const convId = useRef<string | null>(null);
     const [pending, setPending] = useState<Pending | null>(null);
     // The message is on screen from the moment it is sent; only a real failure turns it red with a retry action.
     const [failed, setFailed] = useState(false);
@@ -139,7 +143,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     };
     function resetSession() {
         token.current = null; setCredential(null); setStarted(false); setIdentified(false); setMessages([]); cursor.current = 0; marked.current = 0; lastOperator.current = 0;
-        setPending(null); setEmojiOpen(false); setRated(null); setRatingScore(0); setRatingComment(''); setRatingDismissed(false); setClosed(false); post('aidesk:forget');
+        setPending(null); setEmojiOpen(false); setRated(null); setRatingScore(0); setRatingComment(''); setRatingDismissed(false); setClosed(false); setFresh(false); setEarlier([]); convId.current = null; post('aidesk:forget');
     }
     async function request(path: string, method = 'GET', data?: unknown): Promise<any> {
         const form = data instanceof FormData;
@@ -166,11 +170,22 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         try {
             const current = await request('/conversations/current');
             if (recoveringToken !== token.current) return;
+            const dialog: string | null = current.data?.id ?? null;
+            if (dialog && convId.current && dialog !== convId.current) {
+                // A new dialog started after the previous one was closed: the old one moves to the history above.
+                await loadEarlier();
+                if (recoveringToken !== token.current) return;
+                setMessages([]); cursor.current = 0; marked.current = 0; lastOperator.current = 0;
+                setRated(null); setRatingScore(0); setRatingComment(''); setRatingDismissed(false); setFresh(false);
+            } else if (dialog && !convId.current) await loadEarlier();
+            if (dialog) convId.current = dialog;
             setIdentified(current.identified); setClosed(current.data?.status === 'closed'); if (typeof current.data?.rating === 'number') setRated(current.data.rating);
             let more = true;
             while (more && token.current) {
                 const result = await request('/messages?after_sequence=' + cursor.current);
                 if (recoveringToken !== token.current) return;
+                // Another dialog was opened between the two requests: start over instead of mixing sequences.
+                if (dialog && result.meta.conversation_id && result.meta.conversation_id !== dialog) {recoveryRequested.current = true; return;}
                 setMessages(old => {const map = new Map(old.map(m => [m.id, m])); for (const m of result.data) map.set(m.id, m); return [...map.values()].sort((a, b) => a.sequence - b.sequence).map(m => m.sender_type === 'visitor' ? {...m, delivery_status: m.sequence <= result.meta.operator_read_sequence ? 'read' : 'stored'} : m);});
                 cursor.current = result.meta.next_after_sequence;
                 more = result.meta.has_more;
@@ -179,6 +194,9 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             setNetworkError('');
         } catch (e) {setNetworkError(e instanceof Error ? e.message : 'Соединение прервано. Повторяем подключение…');}
         finally {historyBusy.current = false; setBooting(false); if (recoveryRequested.current) {recoveryRequested.current = false; void recover();}}
+    }
+    async function loadEarlier() {
+        try {setEarlier((await request('/conversations/previous')).data);} catch { /* The history above is optional. */}
     }
     function ensureSession(): Promise<string> {
         if (token.current) return Promise.resolve(token.current);
@@ -251,7 +269,9 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         try {
             await ensureSession();
             const result = await request('/messages', 'POST', payload);
-            setMessages(old => [...old.filter(m => m.id !== result.data.id), result.data].sort((a, b) => a.sequence - b.sequence));
+            // The first message after a closed dialog opens a new one: its sequence restarts, so recover() switches to it.
+            if (!closed) setMessages(old => [...old.filter(m => m.id !== result.data.id), result.data].sort((a, b) => a.sequence - b.sequence));
+            else await recover();
             setPending(null); post('aidesk:message_sent'); await recover();
         } catch (e) {
             const status = (e as Error & {status?: number}).status;
@@ -284,7 +304,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         finally {setBusy(false);}
     }
     async function send(event?: FormEvent) {
-        event?.preventDefault(); if (preview || busy || closed) return;
+        event?.preventDefault(); if (preview || busy || (closed && !fresh)) return;
         const text = pending?.body ?? body;
         if (!identified && !anonymous) {if (text.trim()) {setQueued(text.trim()); setAskForm(true); setBody('');} return;}
         await sendText(text);
@@ -317,6 +337,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const subtitle = online ? c.design.texts.header_subtitle : 'Ответим при первой возможности';
     const previewMessages: Message[] = preview && previewView === 'chat' ? [{id: 1, sequence: 1, sender_type: 'visitor', operator_name: null, body: 'Здравствуйте! Подскажите по наличию', created_at: new Date().toISOString(), delivery_status: 'read', attachments: []}] : [];
     const shown = preview ? previewMessages : messages;
+    const all = preview ? shown : [...earlier, ...shown];
     // The header shows whoever answered last, otherwise the consultant who is online now.
     const replier = [...messages].reverse().find(m => m.sender_type === 'operator' && m.kind === 'message' && m.operator_name);
     const agentCard = c.options.show_agent === false ? null : preview ? (online ? {name: 'Мария', avatar_url: '/images/avatars/operators/female/female_01.webp'} : null)
@@ -340,7 +361,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             <div className="aw-row"><span className="aw-avatar" aria-hidden="true">{initial(c.name)}</span><div className="aw-bubble-msg">{greeting}</div></div>
             {invites.map(text => <div className="aw-row" key={text}><span className="aw-avatar" aria-hidden="true">{initial(c.name)}</span><div className="aw-bubble-msg">{text}</div></div>)}
             {quickItems.length > 0 && <div className="aw-quick">{quickItems.map((text, index) => <button key={index} type="button" onClick={() => quick(text)}>{text}</button>)}</div>}
-            <div aria-live="polite" aria-label="Сообщения">{shown.map(m => <div key={m.id} className={`aw-row${m.sender_type === 'visitor' ? ' aw-me' : ''}`}>
+            <div aria-live="polite" aria-label="Сообщения">{all.map((m, i) => <Fragment key={m.id}><div className={`aw-row${m.sender_type === 'visitor' ? ' aw-me' : ''}`}>
                 {m.sender_type !== 'visitor' && <Face name={m.operator_name || c.name} url={m.operator_avatar_url ?? null} className="aw-avatar"/>}
                 <div className="aw-bubble-msg">
                     {m.sender_type !== 'visitor' && <small className="aw-meta" style={{marginTop: 0, marginBottom: 2}}>{m.operator_name || 'Консультант'}</small>}
@@ -348,7 +369,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
                     {m.attachments.map(f => <button key={f.id} type="button" className="aw-retry" style={{position: 'static', display: 'block', marginTop: 6}} onClick={() => void download(f)}>↓ {f.name}</button>)}
                     <small className="aw-meta">{new Date(m.created_at).toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'})}{m.sender_type === 'visitor' && m.delivery_status === 'read' ? ' · Прочитано оператором' : ''}</small>
                 </div>
-            </div>)}</div>
+            </div>{m.dialog && all[i + 1]?.dialog !== m.dialog && <p className="aw-sys">Диалог завершён</p>}</Fragment>)}</div>
             {notes.map(text => <p key={text} className="aw-sys">{text}</p>)}
             {pending && <>
                 <div className="aw-row aw-me"><div className={`aw-bubble-msg ${failed ? 'aw-bad' : 'aw-sending'}`}><div>{pending.body}</div></div></div>
@@ -378,7 +399,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         </div>
         {(error || networkError) && <div role="alert" className="aw-error" style={{padding: '4px 16px'}}>{error || networkError}</div>}
         {composerVisible && <form className="aw-composer" onSubmit={e => void send(e)} aria-label="Сообщение">
-            {closed ? <p className="aw-note" style={{padding: 16}}>Диалог завершён оператором.</p> : <>
+            {closed && !fresh ? <div style={{padding: '12px 16px 16px'}}><p className="aw-note">Диалог завершён.</p><button type="button" className="aw-btn" onClick={() => {setFresh(true); setError(''); requestAnimationFrame(() => input.current?.focus());}}>Начать новый диалог</button></div> : <>
                 <textarea ref={input} aria-label="Ваше сообщение" maxLength={2000} value={body} disabled={(busy && !preview) || !!pending || preview} placeholder="Введите сообщение" onChange={e => setBody(e.target.value)} onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); void send();}}}/>
                 <button className={`aw-send${body.trim() ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || !!pending || !body.trim()}><ArrowUp size={18}/></button>
                 <div className="aw-tools">
@@ -387,6 +408,5 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
                 {emojiOpen && <div className="aw-emoji" role="group" aria-label="Выберите эмодзи" onKeyDown={e => {if (e.key === 'Escape') {e.stopPropagation(); setEmojiOpen(false); input.current?.focus();}}}>{EMOJI.map(emoji => <button key={emoji} type="button" aria-label={emoji} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
             </>}
         </form>}
-        {credential && <div className="aw-foot"><button type="button" disabled={busy} onClick={async () => {try {await request('/revoke', 'POST'); resetSession(); setBody('');} catch {setError('Не удалось завершить сессию.');}}}>Завершить сессию на этом устройстве</button></div>}
     </section>;
 }

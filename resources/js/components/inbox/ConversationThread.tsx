@@ -25,7 +25,7 @@ function eventLabel(activity: Activity, operators: Operator[]): string {
         case 'route': return target ? `Диалог автоматически назначен: ${target}` : 'Диалог поставлен в очередь';
         case 'accept': return `${actor} принял диалог${reason}`;
         case 'assign': return (target ? `${actor} передал диалог: ${target}` : `${actor} вернул диалог в общую очередь`) + reason;
-        case 'transition': return (after.status === 'closed' ? `${actor} завершил диалог` : after.status === 'pending' ? `${actor} вернул диалог в очередь` : `${actor} возобновил диалог`) + reason;
+        case 'transition': if (activity.actor.id === null && after.status === 'closed') return `Диалог завершён автоматически${reason}`; return (after.status === 'closed' ? `${actor} завершил диалог` : after.status === 'pending' ? `${actor} вернул диалог в очередь` : `${actor} возобновил диалог`) + reason;
         default: return `${actor}: ${activity.type}`;
     }
 }

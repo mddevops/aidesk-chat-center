@@ -17,7 +17,7 @@ export type WidgetConfig = {
     department_ids: number[];
     departments?: {id: number; name: string}[];
     name: string;
-    options: {language?: 'ru'; sounds: boolean; hide_when_offline: boolean; deferred_load: boolean; track_visitors?: boolean; show_agent?: boolean};
+    options: {language?: 'ru'; sounds: boolean; hide_when_offline: boolean; deferred_load: boolean; track_visitors?: boolean; show_agent?: boolean; auto_close_hours?: number};
     rating: {enabled: boolean; scale: 2 | 3 | 5; logic: 'messages' | 'resolved'; after_messages: number; text_before: string; text_positive: string; text_negative: string};
     operators?: {user_ids: number[]};
     buttons: {enabled: boolean; items: string[]};

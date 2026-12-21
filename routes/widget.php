@@ -18,6 +18,7 @@ Route::prefix('widget/v1/channels/{channelPublicId}')->middleware('widget.channe
         Route::get('/realtime', [VisitorController::class, 'realtime']);
         Route::post('/identify', [VisitorController::class, 'identify'])->middleware('throttle:widget-identify');
         Route::get('/conversations/current', [VisitorController::class, 'current']);
+        Route::get('/conversations/previous', [VisitorController::class, 'previous']);
         Route::get('/messages', [VisitorController::class, 'messages']);
         Route::post('/messages', [VisitorController::class, 'send'])->middleware('throttle:widget-messages');
         Route::post('/delivered', [VisitorController::class, 'delivered']);
