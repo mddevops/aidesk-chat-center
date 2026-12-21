@@ -46,3 +46,40 @@ it('keeps personal quick-reply groups and buttons private, ordered and tenant-is
     $this->getJson('/api/v1/quick-reply-groups')->assertJsonCount(1, 'data');
     expect(QuickReplyButton::withoutGlobalScopes()->where('group_id', $group['id'])->count())->toBe(0);
 });
+
+it('lets an administrator publish shared quick replies that operators can use but not change', function () {
+    [$org, $owner] = chatTenant();
+    $admin = User::factory()->create(['organization_id' => $org->id, 'role' => Role::Admin]);
+    $operator = User::factory()->create(['organization_id' => $org->id, 'role' => Role::Operator]);
+
+    $this->actingAs($operator)->postJson('/api/v1/quick-reply-groups', ['name' => 'Адреса', 'shared' => true])->assertForbidden();
+
+    $this->actingAs($admin);
+    $group = $this->postJson('/api/v1/quick-reply-groups', ['name' => 'Адреса', 'shared' => true])->assertCreated()->assertJsonPath('data.shared', true)->json('data');
+    $button = $this->postJson('/api/v1/quick-reply-buttons', ['group_id' => $group['id'], 'title' => 'Адрес', 'body' => 'г. Ростов, улица Шолохова 27А'])->assertCreated()->assertJsonPath('data.shared', true)->json('data');
+    $this->postJson('/api/v1/quick-reply-groups', ['name' => 'Адреса', 'shared' => true])->assertStatus(422);
+
+    // The operator sees the shared group, keeps a personal one, and cannot change the shared template.
+    $this->actingAs($operator);
+    $personal = $this->postJson('/api/v1/quick-reply-groups', ['name' => 'Мои'])->assertCreated()->json('data');
+    $this->getJson('/api/v1/quick-reply-groups')->assertOk()
+        ->assertJsonPath('data.0.id', $group['id'])->assertJsonPath('data.0.shared', true)->assertJsonPath('data.0.editable', false)
+        ->assertJsonPath('data.0.buttons.0.body', 'г. Ростов, улица Шолохова 27А')
+        ->assertJsonPath('data.1.id', $personal['id'])->assertJsonPath('data.1.editable', true);
+    $this->patchJson('/api/v1/quick-reply-groups/'.$group['id'], ['name' => 'Чужое'])->assertForbidden();
+    $this->deleteJson('/api/v1/quick-reply-groups/'.$group['id'])->assertForbidden();
+    $this->patchJson('/api/v1/quick-reply-buttons/'.$button['id'], ['title' => 'Другой', 'body' => 'x'])->assertForbidden();
+    $this->deleteJson('/api/v1/quick-reply-buttons/'.$button['id'])->assertForbidden();
+    $this->postJson('/api/v1/quick-reply-buttons', ['group_id' => $group['id'], 'title' => 'Своя', 'body' => 'x'])->assertForbidden();
+    $this->putJson('/api/v1/quick-reply-groups/order', ['shared' => true, 'ids' => [$group['id']]])->assertForbidden();
+    $this->putJson('/api/v1/quick-reply-buttons/order', ['group_id' => $group['id'], 'ids' => [$button['id']]])->assertForbidden();
+
+    // Another company never sees them.
+    $foreignOrg = Organization::create(['name' => 'Чужая организация']);
+    $foreign = User::factory()->create(['organization_id' => $foreignOrg->id, 'role' => Role::Owner]);
+    $this->actingAs($foreign)->getJson('/api/v1/quick-reply-groups')->assertOk()->assertJsonCount(0, 'data');
+    $this->deleteJson('/api/v1/quick-reply-buttons/'.$button['id'])->assertNotFound();
+
+    $this->actingAs($owner)->patchJson('/api/v1/quick-reply-buttons/'.$button['id'], ['title' => 'Адрес салона', 'body' => 'Новый адрес'])->assertOk()->assertJsonPath('data.title', 'Адрес салона');
+    $this->actingAs($operator)->getJson('/api/v1/quick-reply-groups')->assertJsonPath('data.0.buttons.0.title', 'Адрес салона');
+});

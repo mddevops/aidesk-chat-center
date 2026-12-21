@@ -11,7 +11,12 @@ class QuickReplyGroup extends Model
 {
     use BelongsToOrganization;
 
-    protected $fillable = ['name', 'position'];
+    protected $fillable = ['name', 'position', 'shared'];
+
+    protected function casts(): array
+    {
+        return ['shared' => 'boolean'];
+    }
 
     public function buttons(): HasMany
     {

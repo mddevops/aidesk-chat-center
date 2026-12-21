@@ -85,7 +85,7 @@ export function Composer({value, onChange, onKeyDown, label, placeholder, maxLen
                             <div className="bg-muted/40 border-t px-2 py-2"><p className="text-muted-foreground mb-1.5 px-1 text-[11px]">Группы</p>
                                 <HScroll label="Группы быстрых ответов">
                                     <Button type="button" size="sm" variant={activeId === 'all' ? 'default' : 'outline'} aria-pressed={activeId === 'all'} onClick={() => choose('all')} className="h-7 shrink-0 rounded-full px-3 text-xs">Все</Button>
-                                    {groups.map(g => <Button key={g.id} type="button" size="sm" variant={activeId === g.id ? 'default' : 'outline'} aria-pressed={activeId === g.id} onClick={() => choose(g.id)} className="h-7 shrink-0 rounded-full px-3 text-xs">{g.name}</Button>)}
+                                    {groups.map(g => <Button key={g.id} type="button" size="sm" variant={activeId === g.id ? 'default' : 'outline'} aria-pressed={activeId === g.id} onClick={() => choose(g.id)} className="h-7 shrink-0 rounded-full px-3 text-xs">{g.shared ? `${g.name} · общие` : g.name}</Button>)}
                                 </HScroll>
                             </div>
                         </div>}

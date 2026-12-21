@@ -10,5 +10,10 @@ class QuickReplyButton extends Model
 {
     use BelongsToOrganization;
 
-    protected $fillable = ['title', 'body', 'position'];
+    protected $fillable = ['title', 'body', 'position', 'shared'];
+
+    protected function casts(): array
+    {
+        return ['shared' => 'boolean'];
+    }
 }
