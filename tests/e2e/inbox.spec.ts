@@ -122,8 +122,8 @@ test('operator Inbox handles realtime messages, safe retries, notes, files, quic
         const retriedText=`Повтор без дубля ${suffix}`;
         await page.getByLabel('Сообщение клиенту',{exact:true}).fill(retriedText);
         await page.getByRole('button',{name:'Отправить',exact:true}).click();
-        await expect(page.getByRole('button',{name:'Повторить отправку',exact:true})).toBeEnabled();
-        await page.getByRole('button',{name:'Повторить отправку',exact:true}).click();
+        await expect(page.getByRole('button',{name:'Повторить',exact:true})).toBeEnabled();
+        await page.getByRole('button',{name:'Повторить',exact:true}).click();
         await expect(log.getByText(retriedText,{exact:true})).toHaveCount(1);
         expect((await(await visitor.get(`${base}/messages`,{headers:vh})).json()).data.filter((message:{body:string})=>message.body===retriedText)).toHaveLength(1);
         await page.unroute(`**/api/v1/conversations/${conversation.id}/messages`);

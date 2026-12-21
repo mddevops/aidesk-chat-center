@@ -80,8 +80,8 @@ test('published iframe SDK exchanges real messages with Inbox and isolates websi
             if(route.request().method()==='POST'&&!lost){lost=true;await route.fetch();await route.abort('failed');}else await route.continue();
         });
         await chat.getByLabel('Ваше сообщение').fill(retryText);await chat.getByRole('button',{name:'Отправить',exact:true}).click();
-        await expect(chat.getByRole('button',{name:'Повторить отправку',exact:true})).toBeEnabled();
-        await chat.getByRole('button',{name:'Повторить отправку',exact:true}).click();
+        await expect(chat.getByRole('button',{name:'Повторить',exact:true})).toBeEnabled();
+        await chat.getByRole('button',{name:'Повторить',exact:true}).click();
         await expect(chat.getByText(retryText,{exact:true})).toHaveCount(1);await expect(chat.getByRole('button',{name:'Отправить',exact:true})).toBeVisible();
         await visitor.unroute('**/widget/v1/channels/*/messages');
         await page.goto('/inbox');await page.getByRole('textbox',{name:'Поиск диалогов'}).fill(`Посетитель SDK ${suffix}`);

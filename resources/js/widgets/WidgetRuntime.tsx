@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode} from 'react';
-import {ArrowUp, Frown, Meh, Smile, Star, ThumbsDown, ThumbsUp} from 'lucide-react';
+import {ArrowUp, Frown, Meh, RotateCw, Smile, Star, ThumbsDown, ThumbsUp} from 'lucide-react';
 import {visitorEcho} from './realtime';
 import {EMOJI} from './emoji';
 import {renderConsent} from './consent';
@@ -85,6 +85,8 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const [live, setLive] = useState(false);
     const [closed, setClosed] = useState(false);
     const [pending, setPending] = useState<Pending | null>(null);
+    // The message is on screen from the moment it is sent; only a real failure turns it red with a retry action.
+    const [failed, setFailed] = useState(false);
     const [emojiOpen, setEmojiOpen] = useState(false);
     const input = useRef<HTMLTextAreaElement>(null);
     const [online, setOnline] = useState(c.online ?? true);
@@ -232,7 +234,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         const restore = () => void recover(); window.addEventListener('online', restore); window.addEventListener('focus', restore);
         return () => {disposed = true; echo?.disconnect(); setLive(false); clearInterval(interval); window.removeEventListener('online', restore); window.removeEventListener('focus', restore);};
     }, [credential, preview]);
-    useLayoutEffect(() => {if (atBottom.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; markRead();}, [messages, showForm, showRating, invites, notes]);
+    useLayoutEffect(() => {if (atBottom.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; markRead();}, [messages, showForm, showRating, invites, notes, pending, failed]);
     useEffect(() => {
         const last = [...messages].reverse().find(message => message.sender_type !== 'visitor');
         if (!last) return;
@@ -243,16 +245,25 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     async function sendText(text: string) {
         const payload = pending || {client_message_id: crypto.randomUUID(), body: text.trim(), attachment_ids: [] as number[]};
         if (!payload.body && !payload.attachment_ids.length) return;
-        setPending(payload); setBusy(true); setError('');
+        setPending(payload); setFailed(false); setBusy(true); setError(''); setBody(''); setEmojiOpen(false); atBottom.current = true;
         try {
             const result = await request('/messages', 'POST', payload);
             setMessages(old => [...old.filter(m => m.id !== result.data.id), result.data].sort((a, b) => a.sequence - b.sequence));
-            setBody(''); setEmojiOpen(false); setPending(null); atBottom.current = true; post('aidesk:message_sent'); await recover();
+            setPending(null); post('aidesk:message_sent'); await recover();
         } catch (e) {
             const status = (e as Error & {status?: number}).status;
-            if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) setPending(null);
-            setError(e instanceof Error ? e.message : 'Не удалось отправить. Повторите отправку.');
+            if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+                // The server refused the message for good: give the text back for editing and say why.
+                setPending(null); setBody(payload.body); setError(e instanceof Error ? e.message : 'Сообщение не принято.');
+            } else {
+                // The outcome is unknown: the same client_message_id is retried, so a delivered message is never duplicated.
+                setFailed(true);
+            }
         } finally {setBusy(false);}
+    }
+    function cancelPending() {
+        if (!pending) return;
+        setBody(pending.body); setPending(null); setFailed(false); setError('');
     }
     async function identify(event: FormEvent) {
         event.preventDefault(); if (preview) return; setBusy(true); setError('');
@@ -336,6 +347,10 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
                 </div>
             </div>)}</div>
             {notes.map(text => <p key={text} className="aw-sys">{text}</p>)}
+            {pending && <>
+                <div className="aw-row aw-me"><div className={`aw-bubble-msg ${failed ? 'aw-bad' : 'aw-sending'}`}><div>{pending.body}</div></div></div>
+                {failed && <div role="alert" className="aw-fail"><span>Не доставлено</span><button type="button" disabled={busy} onClick={() => void sendText(pending.body)}><RotateCw size={13}/>Повторить</button><button type="button" disabled={busy} onClick={cancelPending}>Отменить</button></div>}
+            </>}
             {queued && <div className="aw-row aw-me"><div className="aw-bubble-msg">{queued}</div></div>}
             {showForm && <Card title="Представьтесь, пожалуйста"><form onSubmit={identify} aria-label="Контакты">
                 <p className="aw-note" style={{margin: '0 0 12px'}}>{queued ? 'Ваше сообщение отправится сразу после этого шага.' : 'Чтобы оператор мог вам ответить.'}</p>
@@ -362,12 +377,11 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         {composerVisible && <form className="aw-composer" onSubmit={e => void send(e)} aria-label="Сообщение">
             {closed ? <p className="aw-note" style={{padding: 16}}>Диалог завершён оператором.</p> : <>
                 <textarea ref={input} aria-label="Ваше сообщение" maxLength={2000} value={body} disabled={(busy && !preview) || !!pending || preview} placeholder="Введите сообщение" onChange={e => setBody(e.target.value)} onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); void send();}}}/>
-                <button className={`aw-send${body.trim() ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || (!body.trim() && !pending)}><ArrowUp size={18}/></button>
+                <button className={`aw-send${body.trim() ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || !!pending || !body.trim()}><ArrowUp size={18}/></button>
                 <div className="aw-tools">
                     <button type="button" aria-label="Эмодзи" title="Эмодзи" aria-expanded={emojiOpen} aria-haspopup="true" disabled={preview || busy || !!pending} onClick={() => setEmojiOpen(open => !open)}><Smile size={18}/></button>
                 </div>
                 {emojiOpen && <div className="aw-emoji" role="group" aria-label="Выберите эмодзи" onKeyDown={e => {if (e.key === 'Escape') {e.stopPropagation(); setEmojiOpen(false); input.current?.focus();}}}>{EMOJI.map(emoji => <button key={emoji} type="button" aria-label={emoji} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
-                {pending && <button type="submit" className="aw-retry" disabled={busy}>Повторить отправку</button>}
             </>}
         </form>}
         {credential && <div className="aw-foot"><button type="button" disabled={busy} onClick={async () => {try {await request('/revoke', 'POST'); resetSession(); setBody('');} catch {setError('Не удалось завершить сессию.');}}}>Завершить сессию на этом устройстве</button></div>}

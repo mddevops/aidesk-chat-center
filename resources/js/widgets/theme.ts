@@ -310,6 +310,13 @@ export const STATIC_CSS = `
 .aw-emoji button{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;font-size:22px;line-height:1;cursor:pointer}
 .aw-emoji button:hover,.aw-emoji button:focus-visible{background:rgba(128,128,128,.18);outline:0}
 .aw-pending{position:absolute;left:44px;bottom:12px;right:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;color:#6a737d}
+.aw-sending{opacity:.6}
+.aw-bad{box-shadow:0 0 0 1px #d92d20}
+.aw-fail{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 12px;margin:2px 0 8px;font-size:12px;line-height:16px;color:#d92d20}
+.aw-dark .aw-fail{color:#ff7b72}
+.aw-fail button{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:inherit;font:600 12px var(--aw-font);cursor:pointer;text-decoration:none}
+.aw-fail button:hover:not(:disabled){text-decoration:underline}
+.aw-fail button:disabled{opacity:.5;cursor:default}
 .aw-retry{position:absolute;right:13px;bottom:10px;padding:5px 10px;border:1px solid var(--aw-client);border-radius:14px;background:#fff;color:var(--aw-client);font:600 12px var(--aw-font);cursor:pointer}
 .aw-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .aw-note{margin:0 0 10px;font-size:12px;color:#6a737d;text-align:center}

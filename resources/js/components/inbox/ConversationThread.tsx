@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { ArrowDown, ArrowLeft, Check, CheckCheck, FileText, LoaderCircle, PanelRight, StickyNote, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Check, CheckCheck, FileText, LoaderCircle, PanelRight, RotateCw, StickyNote, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -114,7 +114,7 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
         window.addEventListener('online', show);
         return () => {clearInterval(timer); document.removeEventListener('visibilitychange', show); window.removeEventListener('online', show);};
     }, [refresh]);
-    useLayoutEffect(() => {if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;}, [messages]);
+    useLayoutEffect(() => {if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;}, [messages, pending, sending]);
     useEffect(() => {
         const sequence = messages.at(-1)?.sequence || 0;
         if (!conversation?.permissions.read || !visible || !atBottom || !sequence || sequence <= marked.current) return;
@@ -137,7 +137,7 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
     async function send() {
         if (sending || !conversation?.permissions.reply) return;
         const snapshot = pending || {client_message_id:crypto.randomUUID(), body:body.trim(), kind, attachment_ids:files.map(file=>file.id)};
-        setPending(snapshot); setSending(true); setError('');
+        setPending(snapshot); setSending(true); setError(''); setBody(''); follow.current = true;
         try {
             await api(`/api/v1/conversations/${id}/messages`, {method:'POST', body:snapshot});
             if (!mounted.current) return;
@@ -190,6 +190,13 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
                         ? <p className="text-muted-foreground my-3 flex justify-center text-center text-xs"><span className="bg-muted rounded-full px-3 py-1">{eventLabel(item.activity, operators)} · {time(item.at)}</span></p>
                         : <MessageBubble message={item.message} startsGroup={startsGroup} contactName={conversation?.contact.name || ''} seed={conversation?.avatar_seed}/>}
                 </div>)}</div>
+                {pending && <div aria-label={sending ? 'Отправляется' : 'Не доставлено'} className="mt-3">
+                    <article className="flex justify-end"><div className={`max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm sm:max-w-[75%] ${pending.kind === 'note' ? 'border border-amber-300/50 bg-amber-100/70 text-amber-950 dark:bg-amber-900/20 dark:text-amber-100' : 'bg-primary text-primary-foreground'} ${sending ? 'opacity-60' : 'ring-1 ring-red-500'}`}>
+                        {pending.kind === 'note' && <div className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75"><StickyNote className="size-3"/><span>Внутренняя заметка</span></div>}
+                        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{pending.body}</p>
+                    </div></article>
+                    {!sending && <div role="alert" className="mt-1 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs font-medium text-red-600 dark:text-red-400"><span>Не доставлено</span><button type="button" className="inline-flex items-center gap-1 hover:underline" onClick={() => void send()}><RotateCw className="size-3.5"/>Повторить</button><button type="button" className="hover:underline" onClick={() => {setBody(pending.body); setPending(null);}}>Изменить текст</button></div>}
+                </div>}
             </ScrollArea></div>
             {!atBottom && <Button size="icon" variant="secondary" className="absolute right-5 bottom-3 rounded-full shadow-md" aria-label="К последним сообщениям" onClick={scrollToEnd}><ArrowDown/></Button>}
         </div>        {error && <div role="alert" className="flex items-start justify-between gap-2 border-t border-red-500/20 bg-card px-5 py-2 text-xs text-red-600 dark:text-red-400"><span>{error}</span><Button type="button" variant="ghost" size="icon" className="size-6" onClick={()=>setError('')} aria-label="Скрыть ошибку"><X size={15}/></Button></div>}
@@ -198,6 +205,6 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
                 canSend={!sending && (!!body.trim() || files.length>0)} submitLabel={pending ? 'Повторить отправку' : kind==='note' ? 'Добавить заметку' : 'Отправить'} onTooLong={()=>setError('Сообщение не должно превышать 10000 символов.')}
                 onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault(); void send();}}}/>
             {files.length>0 && <div className="mt-2 flex flex-wrap gap-2">{files.map(file=><span key={file.id} className="inline-flex max-w-full items-center gap-1 rounded-md border border-border px-2 py-1 text-xs"><span className="truncate">{file.name}</span><Button type="button" variant="ghost" size="icon" className="size-5" disabled={!!pending} aria-label={`Убрать ${file.name}`} onClick={()=>setFiles(files.filter(f=>f.id!==file.id))}><X size={12}/></Button></span>)}</div>}
-            {pending && !sending && <Button type="button" variant="link" size="sm" className="text-muted-foreground mt-2 h-auto p-0 text-xs" onClick={()=>setPending(null)}>Вернуться к редактированию черновика</Button>}</form> : <div className="border-t border-border bg-card p-5 text-center text-sm text-muted-foreground">{conversation?.status==='closed' ? 'Диалог завершён. Верните его в очередь, чтобы продолжить.' : 'Доступен просмотр переписки'}</div>}
+</form> : <div className="border-t border-border bg-card p-5 text-center text-sm text-muted-foreground">{conversation?.status==='closed' ? 'Диалог завершён. Верните его в очередь, чтобы продолжить.' : 'Доступен просмотр переписки'}</div>}
     </section>;
 }
