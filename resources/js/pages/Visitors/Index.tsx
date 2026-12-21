@@ -30,7 +30,7 @@ type Row = {
     visits_count: number; pages_in_visit: number;
     source: { key: string; paid: boolean; label: string; text: string };
     device: { browser: string | null; os: string | null; device: 'desktop' | 'mobile' | 'tablet' | null };
-    geo: { country_code: string | null; country: string | null; city: string | null }; ip: string | null;
+    geo: { country_code: string | null; country: string | null; region: string | null; city: string | null }; ip: string | null;
     interest: 'high' | 'medium' | 'low'; dialogs: number; conversation: { id: number; status: string; assigned_user: string | null } | null;
     contact: { name: string; phone: string } | null;
 };
@@ -61,7 +61,7 @@ function duration(seconds: number) {
 const hostPath = (value: string) => { try { const url = new URL(value); return url.host + (url.pathname === '/' ? '' : url.pathname); } catch { return value; } };
 const safeLink = (value: string | null) => (value && /^https?:\/\//i.test(value) ? value : null);
 const ago = (value: string) => { const s = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000)); return s < 60 ? 'только что' : `${duration(s)} назад`; };
-const where = (row: Row) => [row.geo.city, row.geo.country].filter(Boolean).join(', ');
+const where = (row: Row) => [row.geo.city, row.geo.region, row.geo.country].filter(Boolean).join(', ');
 const title = (row: Row) => row.name || visitorIdentity(row.id).name;
 
 export default function Visitors({ channels }: { channels: Entry[] }) {

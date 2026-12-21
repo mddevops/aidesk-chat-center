@@ -39,7 +39,7 @@ class VisitorsController extends Controller
         }
         if (filled($data['q'] ?? null)) {
             $like = '%'.addcslashes(trim($data['q']), '%_\\').'%';
-            $query->where(fn ($q) => $q->where('city', 'like', $like)->orWhere('country', 'like', $like)->orWhere('current_title', 'like', $like)->orWhere('current_url', 'like', $like)
+            $query->where(fn ($q) => $q->where('city', 'like', $like)->orWhere('region', 'like', $like)->orWhere('country', 'like', $like)->orWhere('current_title', 'like', $like)->orWhere('current_url', 'like', $like)
                 ->orWhereHas('contact', fn ($c) => $c->where('name', 'like', $like)->orWhere('phone', 'like', $like)));
         }
         $total = (clone $query)->count();

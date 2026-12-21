@@ -28,11 +28,19 @@ class GeoLocator
             }
             $record = self::$reader->city($ip);
 
-            return array_filter([
-                'country_code' => $record->country->isoCode ? strtoupper($record->country->isoCode) : null,
-                'country' => $record->country->name ? mb_substr($record->country->name, 0, 100) : null,
-                'city' => $record->city->name ? mb_substr(trim(preg_replace('/\s*\(.*\)\s*$/u', '', $record->city->name) ?? ''), 0, 100) : null,
-            ]);
+            $code = $record->country->isoCode ? strtoupper($record->country->isoCode) : null;
+            $geo = ['country_code' => $code, 'country' => $record->country->name ? mb_substr($record->country->name, 0, 100) : null];
+            if ($code === 'RU') {
+                // Russia is shown in detail (region and city); other countries only by name.
+                $city = $record->city->name ? trim(preg_replace('/\s*\(.*\)\s*$/u', '', $record->city->name) ?? '') : '';
+                $region = $record->mostSpecificSubdivision->name ?: '';
+                $city = $city !== '' ? RussianGeo::city($city) : null;
+                $region = $region !== '' ? RussianGeo::region($region) : null;
+                $geo['city'] = $city !== null ? mb_substr($city, 0, 100) : null;
+                $geo['region'] = $region !== null && $region !== $city ? mb_substr($region, 0, 100) : null;
+            }
+
+            return array_filter($geo);
         } catch (Throwable) {
             return []; // Unknown address or damaged database: geography is optional.
         }

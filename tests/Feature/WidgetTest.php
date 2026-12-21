@@ -103,7 +103,7 @@ it('isolates widget management and public origins and prevents unsafe configurat
         'design' => ['color' => ['from' => 'red;position:fixed'], 'font' => ['family' => 'Comic Sans']],
         'consents' => ['personal' => ['url' => 'http://insecure.example']],
         'buttons' => ['items' => [Str::repeat('я', 32)]],
-        'captcha' => ['site_key' => '"><script>'],
+        'captcha' => ['enabled' => true, 'site_key' => '"><script>', 'secret_key' => 'secret-key_456'],
         'notifications' => ['log_emails' => ['not-an-email']],
         'operators' => ['user_ids' => [$foreign->id]],
         'department_ids' => [999999],
@@ -152,6 +152,18 @@ it('upgrades legacy flat configurations and keeps defaults for missing groups', 
         ->and($config['rating']['scale'])->toBe(2)
         ->and($config['auto_actions']['rules'])->toHaveCount(3)
         ->and($config['contact_form']['fields'][1]['label'])->toBe('Ваш телефон');
+});
+
+it('ignores browser-autofilled captcha fields while captcha is disabled', function () {
+    [$owner, $site] = widgetOwner();
+    $this->actingAs($owner);
+    $widget = $this->postJson('/api/v1/widgets/sites/'.$site->id)->json('data');
+    $config = widgetConfig(['captcha' => ['enabled' => false, 'site_key' => 'owner@example.com', 'secret_key' => 'saved pass@word!']]);
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => $config])->assertOk()
+        ->assertJsonPath('data.draft.captcha.site_key', '')->assertJsonPath('data.draft.captcha.secret_set', false);
+    // The same value is still refused when captcha is enabled, with a Russian message.
+    $config['captcha']['enabled'] = true;
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 2, 'configuration' => $config])->assertUnprocessable()->assertJsonValidationErrors(['captcha.site_key']);
 });
 
 it('never exposes the captcha secret and keeps it across saves', function () {

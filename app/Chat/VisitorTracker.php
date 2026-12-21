@@ -51,7 +51,7 @@ class VisitorTracker
         $visitor->channel_id = $channel->id;
         $visitor->fill(['last_seen_at' => $now, 'current_url' => $url ?? $visitor->current_url, 'current_title' => $title ?: ($url !== $visitor->current_url ? null : $visitor->current_title), 'user_agent' => VisitContext::userAgent($request), 'ip' => $ip]);
         if ($newVisit || ! $visitor->country_code || $visitor->ip !== $visitor->getOriginal('ip')) {
-            $visitor->fill(GeoLocator::lookup($ip) + ['country_code' => null, 'country' => null, 'city' => null]);
+            $visitor->fill(GeoLocator::lookup($ip) + ['country_code' => null, 'country' => null, 'region' => null, 'city' => null]);
         }
         $visitor->save();
 

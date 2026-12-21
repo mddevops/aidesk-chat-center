@@ -23,7 +23,7 @@ export function SwitchRow({label, hint, checked, onChange, disabled}: {label: st
 export function TextRow({label, value, onChange, max, hint, multiline, counter, placeholder, type = 'text', required}: {label: string; value: string; onChange: (value: string) => void; max?: number; hint?: ReactNode; multiline?: boolean; counter?: boolean; placeholder?: string; type?: string; required?: boolean}) {
     const id = useId();
     return <div className="grid gap-2"><Label htmlFor={id}>{label}</Label>
-        {multiline ? <Textarea id={id} rows={3} maxLength={max} value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)}/> : <Input id={id} type={type} maxLength={max} value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} required={required}/>}
+        {multiline ? <Textarea id={id} rows={3} maxLength={max} value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)}/> : <Input id={id} type={type} autoComplete={type === 'password' ? 'new-password' : 'off'} data-1p-ignore data-lpignore="true" maxLength={max} value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} required={required}/>}
         <div className="text-muted-foreground flex justify-between gap-3 text-xs">{hint ? <span>{hint}</span> : <span/>}{counter && max !== undefined && <span aria-live="off">Осталось {max - value.length}</span>}</div></div>;
 }
 export function SelectRow({label, value, options, onChange, hint, disabled, ariaLabel}: {label: string; value: string; options: [string, string][]; onChange: (value: string) => void; hint?: ReactNode; disabled?: boolean; ariaLabel?: string}) {

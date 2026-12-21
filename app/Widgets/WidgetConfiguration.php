@@ -146,6 +146,14 @@ class WidgetConfiguration
         $input = self::normalize($input);
         $input['captcha']['secret_enc'] = null;
         $input['captcha']['secret_key'] = $plainSecret;
+        if (! filter_var($input['captcha']['enabled'], FILTER_VALIDATE_BOOLEAN)) {
+            // Disabled CAPTCHA must never block saving: browsers may autofill these fields with an e-mail or password.
+            foreach (['site_key', 'secret_key'] as $field) {
+                if (! is_string($input['captcha'][$field] ?? null) || ! preg_match('/^[A-Za-z0-9_-]*$/', $input['captcha'][$field])) {
+                    $input['captcha'][$field] = '';
+                }
+            }
+        }
         $tenant = app(TenantContext::class)->id();
         $hex = ['required', 'regex:/^#[0-9a-fA-F]{6}$/'];
         $result = Validator::make($input, [
@@ -193,6 +201,9 @@ class WidgetConfiguration
             'consents.mailing.enabled' => ['required', 'boolean'], 'consents.mailing.url' => ['nullable', 'url:https', 'max:2048'],
             'captcha.enabled' => ['required', 'boolean'], 'captcha.site_key' => ['nullable', 'string', 'max:200', 'regex:/^[A-Za-z0-9_-]*$/'],
             'captcha.threshold' => ['required', 'numeric', 'between:0.1,0.9'], 'captcha.secret_key' => ['nullable', 'string', 'max:200', 'regex:/^[A-Za-z0-9_-]*$/'],
+        ], [
+            'captcha.site_key.regex' => 'Ключ сайта reCAPTCHA может содержать только латинские буквы, цифры, «-» и «_».',
+            'captcha.secret_key.regex' => 'Секретный ключ reCAPTCHA может содержать только латинские буквы, цифры, «-» и «_».',
         ])->after(function ($validator) use ($input, $existing, $publishing) {
             self::validateStructure($validator, $input, $existing, $publishing);
         })->validate();

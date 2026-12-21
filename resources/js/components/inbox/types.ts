@@ -9,7 +9,7 @@ export type Conversation = {
     last_sender: 'visitor' | 'operator' | null; created_at: string | null; visit: Visit | null; avatar_seed: string;
 };
 export type Source = {key: string; paid: boolean; label: string; text: string};
-export type Geo = {country_code: string | null; country: string | null; city: string | null};
+export type Geo = {country_code: string | null; country: string | null; region: string | null; city: string | null};
 export type Visit = {landing_url: string | null; referrer: string | null; utm: Record<string, string> | null; browser: string | null; os: string | null; device: 'desktop' | 'mobile' | 'tablet' | null; started_at: string | null; source: Source; visits_count?: number; pages_in_visit?: number; current_url?: string | null; current_title?: string | null; online?: boolean; first_seen_at?: string; geo?: Geo; ip?: string | null};
 export type Attachment = {id: number; name: string; mime: string; size: number};
 export type Message = {id: number; sequence: number; sender_type: 'visitor' | 'operator'; operator_name: string | null; kind: 'message' | 'note'; body: string; client_message_id: string; created_at: string; delivery_status: string; attachments: Attachment[]};

@@ -42,7 +42,7 @@ class VisitorView
             'current_url' => $visitor->current_url, 'current_title' => $visitor->current_title, 'landing_url' => $visitor->landing_url, 'referrer' => $visitor->referrer, 'utm' => $visitor->utm ?: null,
             'visits_count' => $visitor->visits_count, 'pages_in_visit' => $visitor->pages_in_visit,
             'source' => self::source($visitor), 'device' => VisitContext::deviceOf($visitor->user_agent),
-            'geo' => ['country_code' => $visitor->country_code, 'country' => $visitor->country, 'city' => $visitor->city],
+            'geo' => ['country_code' => $visitor->country_code, 'country' => $visitor->country, 'region' => $visitor->region, 'city' => $visitor->city],
             'ip' => $showIp ? $visitor->ip : null,
             'interest' => self::interest($visitor, $duration, $count),
             'dialogs' => $count, 'conversation' => $dialogs['latest'] ?? null,
