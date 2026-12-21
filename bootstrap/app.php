@@ -2,6 +2,7 @@
 
 use App\Chat\ChatException;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\PlatformAdmin;
 use App\Http\Middleware\RequestId;
 use App\Http\Middleware\ResolveTenant;
 use App\Http\Middleware\VisitorCredential;
@@ -28,7 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(RequestId::class);
-        $middleware->alias(['tenant' => ResolveTenant::class, 'widget.channel' => WidgetChannel::class, 'visitor.credential' => VisitorCredential::class]);
+        $middleware->alias(['tenant' => ResolveTenant::class, 'widget.channel' => WidgetChannel::class, 'visitor.credential' => VisitorCredential::class, 'platform' => PlatformAdmin::class]);
         $middleware->prependToPriorityList(SubstituteBindings::class, ResolveTenant::class);
         $middleware->prependToPriorityList(ThrottleRequests::class, WidgetChannel::class);
         $middleware->prependToPriorityList(ThrottleRequests::class, VisitorCredential::class);

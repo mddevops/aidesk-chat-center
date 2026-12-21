@@ -29,7 +29,7 @@ class OrganizationController extends Controller
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'sites' => Site::orderBy('name')->get(['id', 'name', 'origin', 'showroom_id']),
             'members' => $manager ? User::where('organization_id', $id)->orderBy('name')->get(['id', 'name', 'email', 'role', 'is_active', 'department_id', 'avatar_seed', 'avatar_path'])->map(fn (User $member) => [...$member->only('id', 'name', 'email', 'role', 'is_active', 'department_id'), 'role' => $member->role->value, 'avatar_url' => $member->avatarUrl()])->all() : [],
-            'roles' => collect(Role::cases())->filter(fn ($role) => $role !== Role::Owner && ($role !== Role::Admin || $request->user()->role === Role::Owner))
+            'roles' => collect(Role::cases())->filter(fn ($role) => ! in_array($role, [Role::Owner, Role::SuperAdmin], true) && ($role !== Role::Admin || $request->user()->role === Role::Owner))
                 ->map(fn ($role) => ['value' => $role->value, 'label' => $role->label()])->values(),
         ]);
     }

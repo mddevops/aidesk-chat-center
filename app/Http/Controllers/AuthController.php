@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Role;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -25,12 +26,16 @@ class AuthController extends Controller
         if (RateLimiter::tooManyAttempts($key, 5)) {
             throw ValidationException::withMessages(['email' => 'Слишком много попыток. Повторите через минуту.']);
         }
-        if (! Auth::attempt([...$data, 'is_active' => true, fn ($query) => $query->whereNotNull('organization_id')])) {
+        if (! Auth::attempt([...$data, 'is_active' => true, fn ($query) => $query->where(fn ($scope) => $scope->whereNotNull('organization_id')->orWhere('role', Role::SuperAdmin->value))])) {
             RateLimiter::hit($key, 60);
             throw ValidationException::withMessages(['email' => 'Неверный адрес почты или пароль.']);
         }
         RateLimiter::clear($key);
         $request->session()->regenerate();
+
+        if ($request->user()->isPlatformAdmin()) {
+            return redirect('/platform');
+        }
 
         return redirect()->intended('/settings/organization');
     }

@@ -6,6 +6,7 @@ use App\Http\Controllers\Chat\InboxController;
 use App\Http\Controllers\Chat\RoutingController;
 use App\Http\Controllers\Chat\VisitorsController;
 use App\Http\Controllers\OrganizationController;
+use App\Http\Controllers\PlatformController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Widgets\ChannelsController;
 use App\Http\Controllers\Widgets\WidgetController;
@@ -14,7 +15,11 @@ use Inertia\Inertia;
 
 Route::get('/inbox', InboxController::class)->middleware(['auth', 'tenant'])->name('inbox');
 Route::get('/visitors', [VisitorsController::class, 'page'])->middleware(['auth', 'tenant'])->name('visitors');
-Route::get('/', fn () => redirect(auth()->check() ? '/inbox' : '/login'))->name('home');
+Route::get('/', fn () => redirect(auth()->check() ? (auth()->user()->isPlatformAdmin() ? '/platform' : '/inbox') : '/login'))->name('home');
+Route::middleware(['auth', 'platform'])->prefix('platform')->group(function () {
+    Route::get('/', [PlatformController::class, 'index'])->name('platform');
+    Route::post('/organizations', [PlatformController::class, 'store']);
+});
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'create'])->name('login');
     Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:login');

@@ -5,7 +5,7 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { updatePreferences, usePreferences } from '@/lib/preferences';
 
-export function UserMenuContent({ user, operator, onNavigate }: { user: { id: number; name: string; email: string; avatar_url?: string | null }; operator: boolean; onNavigate?: () => void }) {
+export function UserMenuContent({ user, operator, platform = false, onNavigate }: { user: { id: number; name: string; email: string; avatar_url?: string | null }; operator: boolean; platform?: boolean; onNavigate?: () => void }) {
     const preferences = usePreferences();
     const dark = preferences.theme === 'dark' || (preferences.theme === 'system' && document.documentElement.classList.contains('dark'));
     return (
@@ -28,12 +28,14 @@ export function UserMenuContent({ user, operator, onNavigate }: { user: { id: nu
             )}
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+                {!platform && <>
                 <DropdownMenuItem asChild>
                     <Link href="/settings/profile" className="cursor-pointer" onClick={onNavigate}><UserRound />Мой профиль</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                     <Link href="/settings/app" className="cursor-pointer" onClick={onNavigate}><Settings2 />Настройки приложения</Link>
                 </DropdownMenuItem>
+                </>}
                 <DropdownMenuItem onClick={() => updatePreferences({ theme: dark ? 'light' : 'dark' })}>
                     {dark ? <Sun /> : <Moon />}
                     {dark ? 'Включить светлую тему' : 'Включить тёмную тему'}

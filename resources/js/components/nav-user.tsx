@@ -9,13 +9,24 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import type { SharedProps } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
+/** The platform account has no company and no operator status, so it must not poll the availability API. */
 export function NavUser() {
+    const { auth } = usePage<SharedProps>().props;
+    return auth.permissions.includes('platform.manage') ? <NavUserMenu operator={false} /> : <OperatorNavUser />;
+}
+
+function OperatorNavUser() {
+    const operator = usePage<SharedProps>().props.auth.permissions.includes('chat.reply');
+    const { option } = useAvailability();
+    return <NavUserMenu operator={operator} option={option} />;
+}
+
+function NavUserMenu({ operator, option }: { operator: boolean; option?: { label: string; dot: string } }) {
     const { auth } = usePage<SharedProps>().props;
     const { state, setOpenMobile } = useSidebar();
     const isMobile = useIsMobile();
     const user = auth.user;
-    const operator = auth.permissions.includes('chat.reply');
-    const { option } = useAvailability();
+    const platform = auth.permissions.includes('platform.manage');
     if (!user) return null;
 
     return (
@@ -26,17 +37,17 @@ export function NavUser() {
                         <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground" aria-label="Меню аккаунта">
                             <span className="relative shrink-0">
                                 <UserAvatar user={user} size="sm" />
-                                {operator && <span aria-hidden="true" className={cn('ring-sidebar absolute right-0 bottom-0 size-2.5 rounded-full ring-2', option.dot)} />}
+                                {operator && option && <span aria-hidden="true" className={cn('ring-sidebar absolute right-0 bottom-0 size-2.5 rounded-full ring-2', option.dot)} />}
                             </span>
                             <span className="grid min-w-0 flex-1 text-left text-sm leading-tight">
                                 <span className="truncate font-medium">{user.name}</span>
-                                <span className="text-muted-foreground truncate text-xs">{operator ? option.label : user.email}</span>
+                                <span className="text-muted-foreground truncate text-xs">{operator && option ? option.label : user.email}</span>
                             </span>
                             <ChevronsUpDown className="ml-auto size-4" />
                         </SidebarMenuButton>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-60 rounded-lg" side={isMobile ? 'bottom' : state === 'collapsed' ? 'right' : 'top'} align="end" sideOffset={4}>
-                        <UserMenuContent user={user} operator={operator} onNavigate={() => setOpenMobile(false)} />
+                        <UserMenuContent user={user} operator={operator} platform={platform} onNavigate={() => setOpenMobile(false)} />
                     </DropdownMenuContent>
                 </DropdownMenu>
             </SidebarMenuItem>

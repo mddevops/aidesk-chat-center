@@ -44,9 +44,15 @@ class User extends Authenticatable
      *
      * @return array<string, string>
      */
+    /** The platform account is the only user without an organization; it never acts inside a company. */
+    public function isPlatformAdmin(): bool
+    {
+        return $this->is_active && $this->role === Role::SuperAdmin && $this->organization_id === null;
+    }
+
     public function hasPermission(string $permission): bool
     {
-        return $this->is_active && $this->organization_id !== null && in_array($permission, $this->role->permissions(), true);
+        return $this->is_active && $this->organization_id !== null && $this->role !== Role::SuperAdmin && in_array($permission, $this->role->permissions(), true);
     }
 
     /** Template photos shipped with the app: public/images/avatars/operators/{female|male}/{gender}_NN.webp. */
