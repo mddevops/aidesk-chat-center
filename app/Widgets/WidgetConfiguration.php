@@ -44,7 +44,7 @@ class WidgetConfiguration
         return [
             'department_ids' => [],
             'name' => 'Чат для сайта',
-            'options' => ['language' => 'ru', 'sounds' => true, 'hide_when_offline' => false, 'deferred_load' => false, 'track_visitors' => false],
+            'options' => ['language' => 'ru', 'sounds' => true, 'hide_when_offline' => false, 'deferred_load' => false, 'track_visitors' => false, 'show_agent' => true],
             'rating' => [
                 'enabled' => true, 'scale' => 2, 'logic' => 'messages', 'after_messages' => 5,
                 'text_before' => 'Насколько вы удовлетворены ответами оператора?',
@@ -65,7 +65,7 @@ class WidgetConfiguration
                 'texts' => [
                     'online_title' => 'Напишите нам, мы онлайн!', 'offline_title' => 'Отправьте нам сообщение',
                     'offline_message' => "Здравствуйте.\nУ вас возникли вопросы? Мы с удовольствием ответим!",
-                    'header_title' => 'Напишите ваше сообщение', 'header_subtitle' => 'Операторы онлайн!',
+                    'header_title' => 'Напишите ваше сообщение', 'header_subtitle' => 'Операторы онлайн!', 'agent_title' => 'Консультант',
                     'greeting' => 'Здравствуйте! Чем мы можем вам помочь?',
                 ],
             ],
@@ -169,7 +169,7 @@ class WidgetConfiguration
             'department_ids.*' => ['integer', 'distinct', Rule::exists('departments', 'id')->where('organization_id', $tenant)],
             'name' => ['required', 'string', 'max:100'],
             'options.language' => ['required', Rule::in(['ru'])],
-            'options.sounds' => ['required', 'boolean'], 'options.hide_when_offline' => ['required', 'boolean'], 'options.deferred_load' => ['required', 'boolean'], 'options.track_visitors' => ['sometimes', 'boolean'],
+            'options.sounds' => ['required', 'boolean'], 'options.hide_when_offline' => ['required', 'boolean'], 'options.deferred_load' => ['required', 'boolean'], 'options.track_visitors' => ['sometimes', 'boolean'], 'options.show_agent' => ['sometimes', 'boolean'],
             'rating.enabled' => ['required', 'boolean'], 'rating.scale' => ['required', Rule::in([2, 3, 5])],
             'rating.logic' => ['required', Rule::in(['messages', 'resolved'])], 'rating.after_messages' => ['required', 'integer', 'between:1,100'],
             'rating.text_before' => ['required', 'string', 'max:160'], 'rating.text_positive' => ['required', 'string', 'max:160'], 'rating.text_negative' => ['required', 'string', 'max:160'],
@@ -197,7 +197,7 @@ class WidgetConfiguration
             'design.client_message' => $hex, 'design.pattern' => ['required', Rule::in(['none', ...array_map(fn ($i) => 'p'.$i, range(1, 20))])],
             'design.texts.online_title' => ['required', 'string', 'max:60'], 'design.texts.offline_title' => ['required', 'string', 'max:60'],
             'design.texts.offline_message' => ['required', 'string', 'max:300'], 'design.texts.header_title' => ['required', 'string', 'max:60'],
-            'design.texts.header_subtitle' => ['required', 'string', 'max:60'], 'design.texts.greeting' => ['required', 'string', 'max:300'],
+            'design.texts.header_subtitle' => ['required', 'string', 'max:60'], 'design.texts.agent_title' => ['sometimes', 'required', 'string', 'max:40'], 'design.texts.greeting' => ['required', 'string', 'max:300'],
             'auto_actions.rules' => ['present', 'array', 'max:20'],
             'auto_actions.rules.*.id' => ['required', 'string', 'regex:/^[a-z0-9_-]{1,40}$/i', 'distinct'],
             'auto_actions.rules.*.name' => ['required', 'string', 'max:100'], 'auto_actions.rules.*.enabled' => ['required', 'boolean'],
@@ -242,7 +242,7 @@ class WidgetConfiguration
         return [
             'department_ids' => array_map('intval', $c['department_ids']),
             'name' => trim($c['name']),
-            'options' => ['language' => 'ru', 'sounds' => $bool($c['options']['sounds']), 'hide_when_offline' => $bool($c['options']['hide_when_offline']), 'deferred_load' => $bool($c['options']['deferred_load']), 'track_visitors' => $bool($c['options']['track_visitors'] ?? false)],
+            'options' => ['language' => 'ru', 'sounds' => $bool($c['options']['sounds']), 'hide_when_offline' => $bool($c['options']['hide_when_offline']), 'deferred_load' => $bool($c['options']['deferred_load']), 'track_visitors' => $bool($c['options']['track_visitors'] ?? false), 'show_agent' => $bool($c['options']['show_agent'] ?? true)],
             'rating' => ['enabled' => $bool($c['rating']['enabled']), 'scale' => (int) $c['rating']['scale'], 'logic' => $c['rating']['logic'], 'after_messages' => (int) $c['rating']['after_messages'],
                 'text_before' => trim($c['rating']['text_before']), 'text_positive' => trim($c['rating']['text_positive']), 'text_negative' => trim($c['rating']['text_negative'])],
             'operators' => ['user_ids' => array_map('intval', $c['operators']['user_ids'])],
@@ -255,7 +255,7 @@ class WidgetConfiguration
                 'font' => ['family' => $c['design']['font']['family'], 'size' => (int) $c['design']['font']['size'], 'weight' => $c['design']['font']['weight'], 'theme' => $c['design']['font']['theme']],
                 'color' => ['mode' => $color['mode'], 'from' => strtolower($color['from']), 'to' => strtolower($color['mode'] === 'solid' ? $color['from'] : $color['to'])],
                 'client_message' => strtolower($c['design']['client_message']), 'pattern' => $c['design']['pattern'], 'icon' => $c['design']['icon'],
-                'texts' => array_map('trim', array_intersect_key($c['design']['texts'], array_flip(['online_title', 'offline_title', 'offline_message', 'header_title', 'header_subtitle', 'greeting']))),
+                'texts' => array_map('trim', array_intersect_key($c['design']['texts'], array_flip(['online_title', 'offline_title', 'offline_message', 'header_title', 'header_subtitle', 'agent_title', 'greeting']))),
             ],
             'auto_actions' => ['rules' => $rules],
             'contact_form' => ['when' => $c['contact_form']['when'], 'fields' => $fields],

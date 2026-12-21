@@ -9,6 +9,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\URL;
 
 class User extends Authenticatable
 {
@@ -92,6 +93,16 @@ class User extends Authenticatable
         }
 
         return null;
+    }
+
+    /** Photo for website visitors: a template photo, or a short-lived signed link to an uploaded one. */
+    public function publicAvatarUrl(): ?string
+    {
+        if ($this->avatar_path) {
+            return URL::temporarySignedRoute('avatars.public', now()->startOfHour()->addHours(2), ['user' => $this->id, 'v' => substr(md5($this->avatar_path), 0, 10)], false);
+        }
+
+        return $this->avatarUrl();
     }
 
     protected function casts(): array

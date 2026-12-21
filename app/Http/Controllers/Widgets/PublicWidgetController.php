@@ -37,6 +37,7 @@ class PublicWidgetController extends Controller
             ...WidgetConfiguration::forVisitor($stored),
             'departments' => Department::whereIn('id', $stored['department_ids'])->orderBy('name')->get(['id', 'name'])->toArray(),
             'online' => $online,
+            'agent' => $online && ($stored['options']['show_agent'] ?? true) ? Presence::agent((int) $version->organization_id, $stored['operators']['user_ids'], (int) $request->attributes->get('widget_channel')->id) : null,
             'consent_url' => $stored['consents']['personal']['type'] === 'custom' ? $stored['consents']['personal']['url'] : url('/widget/v1/channels/'.$request->attributes->get('widget_channel')->public_id.'/consent'),
         ];
     }

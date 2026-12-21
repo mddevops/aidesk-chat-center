@@ -119,6 +119,7 @@ export function DesignSection({draft, edit, device, setDevice, online, setOnline
                     <TextRow label="Шапка офлайн-чата" max={60} value={design.texts.offline_title} hint="Текст на кнопке, когда операторов нет." onChange={value => edit(d => {d.design.texts.offline_title = value;})}/>
                     <TextRow label="Заголовок окна" max={60} value={design.texts.header_title} onChange={value => edit(d => {d.design.texts.header_title = value;})}/>
                     <TextRow label="Подзаголовок окна" max={60} value={design.texts.header_subtitle} onChange={value => edit(d => {d.design.texts.header_subtitle = value;})}/>
+                    <TextRow label="Подпись под именем оператора" max={40} value={design.texts.agent_title ?? 'Консультант'} hint="Показывается в окне чата под именем оператора, который сейчас в сети." onChange={value => edit(d => {d.design.texts.agent_title = value;})}/>
                     <TextRow label="Приветствие" multiline max={300} value={design.texts.greeting} onChange={value => edit(d => {d.design.texts.greeting = value;})}/>
                     <TextRow label="Офлайн-сообщение" multiline max={300} value={design.texts.offline_message} onChange={value => edit(d => {d.design.texts.offline_message = value;})}/>
                 </Group>

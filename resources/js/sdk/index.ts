@@ -26,6 +26,7 @@ type State = {visits: number; closedAt: number; inviteAt: number; firstMessageAt
 
     function mount(c: WidgetConfig) {
         let online = c.online !== false;
+        let agent = c.agent ?? null;
         const host = document.createElement('div');
         host.dataset.aideskHost = channel;
         document.body.appendChild(host);
@@ -166,7 +167,7 @@ type State = {visits: number; closedAt: number; inviteAt: number; firstMessageAt
                 ready = true;
                 post({type: 'aidesk:credential', credential});
                 post({type: 'aidesk:visible', visible: isOpen, mobile: mobile()});
-                post({type: 'aidesk:presence', online});
+                post({type: 'aidesk:presence', online, agent});
                 pending.splice(0).forEach(post);
             }
             if (type === 'aidesk:forget') {credential = null; try {localStorage.removeItem(sessionKey);} catch { /* Nothing stored. */}}
@@ -187,7 +188,14 @@ type State = {visits: number; closedAt: number; inviteAt: number; firstMessageAt
             if (document.visibilityState !== 'visible') return;
             fetchConfiguration().then(result => {
                 const next = result.data.configuration.online !== false;
-                if (next !== online) {online = next; render(); post({type: 'aidesk:presence', online});}
+                const nextAgent = result.data.configuration.agent ?? null;
+                const agentChanged = (nextAgent?.name ?? null) !== (agent?.name ?? null);
+                if (next !== online || agentChanged) {
+                    const changed = next !== online;
+                    online = next; agent = nextAgent;
+                    if (changed) render();
+                    post({type: 'aidesk:presence', online, agent});
+                }
             }).catch(() => { /* Keep the last known state. */ });
         }, 60000);
 

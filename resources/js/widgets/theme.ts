@@ -246,6 +246,14 @@ export const STATIC_CSS = `
 .aw-win.aw-flat{border-radius:0}
 .aw-head{position:relative;flex:none;height:70px;padding:16px 44px 0 16px;background:var(--aw-paint);color:#fff;border-radius:8px 8px 0 0;overflow:hidden}
 .aw-head-title{font-size:15px;line-height:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-agent{flex:none;display:flex;align-items:center;gap:10px;padding:10px 16px;background:inherit;border-bottom:1px solid rgba(127,127,127,.18)}
+.aw-agent-ph{position:relative;flex:none;width:40px;height:40px;border-radius:50%;background:var(--aw-paint);color:#fff;display:grid;place-items:center;font-size:16px;font-weight:700}
+.aw-agent-ph img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+.aw-dot{position:absolute;right:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;background:#22c55e;border:2px solid #fff;box-sizing:border-box}
+.aw-dark .aw-dot{border-color:#1d2027}
+.aw-agent-text{min-width:0;display:flex;flex-direction:column}
+.aw-agent-text b{font-size:14px;line-height:18px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aw-agent-text small{font-size:12px;line-height:15px;opacity:.6}
 .aw-head-sub{margin-top:4px;font-size:13px;line-height:15px;opacity:.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aw-x{position:absolute;top:10px;right:8px;z-index:2;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#fff;font-size:22px;line-height:1;cursor:pointer;opacity:.85}
 .aw-x:hover,.aw-x:focus-visible{opacity:1;background:rgba(255,255,255,.18)}

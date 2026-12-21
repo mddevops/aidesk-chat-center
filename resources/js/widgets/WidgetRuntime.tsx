@@ -82,6 +82,8 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const [emojiOpen, setEmojiOpen] = useState(false);
     const input = useRef<HTMLTextAreaElement>(null);
     const [online, setOnline] = useState(c.online ?? true);
+    const [agent, setAgent] = useState(c.agent ?? null);
+    const [photoFailed, setPhotoFailed] = useState(false);
     const [mobile, setMobile] = useState(false);
     const [invites, setInvites] = useState<string[]>([]);
     const [notes, setNotes] = useState<string[]>([]);
@@ -192,7 +194,11 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             }
             if (data.type === 'aidesk:error') {setBusy(false); setError('Не удалось начать чат. Попробуйте ещё раз.'); waiters.current.splice(0).forEach(waiter => waiter.reject());}
             if (data.type === 'aidesk:visible') {active.current = data.visible === true; setMobile(data.mobile === true); if (active.current) void recover();}
-            if (data.type === 'aidesk:presence') setOnline(data.online === true);
+            if (data.type === 'aidesk:presence') {
+                setOnline(data.online === true);
+                const next = data.agent as {name?: unknown; avatar_url?: unknown} | null | undefined;
+                setAgent(next && typeof next.name === 'string' ? {name: next.name.slice(0, 40), avatar_url: typeof next.avatar_url === 'string' && next.avatar_url.startsWith('/') ? next.avatar_url : null} : null);
+            }
             if (data.type === 'aidesk:invite' && text(data.text, 500)) setInvites(old => old.includes(text(data.text, 500)) ? old : [...old, text(data.text, 500)]);
             if (data.type === 'aidesk:system' && text(data.text, 500)) setNotes(old => old.includes(text(data.text, 500)) ? old : [...old, text(data.text, 500)]);
             if (data.type === 'aidesk:offline_invite' && text(data.text, 500)) setOfflineInvite({title: text(data.title, 60), text: text(data.text, 500)});
@@ -291,6 +297,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const subtitle = online ? c.design.texts.header_subtitle : 'Ответим при первой возможности';
     const previewMessages: Message[] = preview && previewView === 'chat' ? [{id: 1, sequence: 1, sender_type: 'visitor', operator_name: null, body: 'Здравствуйте! Подскажите по наличию', created_at: new Date().toISOString(), delivery_status: 'read', attachments: []}] : [];
     const shown = preview ? previewMessages : messages;
+    const agentCard = c.options.show_agent !== false && online ? (preview ? {name: 'Мария', avatar_url: '/images/avatars/operators/female/female_01.webp'} : agent) : null;
     const consentLabel = <>Я даю <a href={c.consent_url || '#'} target="_blank" rel="noopener noreferrer">согласие</a> на обработку персональных данных</>;
     const quickItems = c.buttons.enabled && !shown.length && !queued ? c.buttons.items.filter(Boolean) : [];
 
@@ -302,6 +309,10 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             <button type="button" className="aw-x" aria-label="Закрыть чат" onClick={() => {onClose?.(); post('aidesk:close');}}>×</button>
             {live && <span role="status" className="aw-sr">Обновления подключены</span>}
         </header>
+        {agentCard && <div className="aw-agent">
+            <span className="aw-agent-ph" aria-hidden="true">{agentCard.avatar_url && !photoFailed ? <img src={agentCard.avatar_url} alt="" onError={() => setPhotoFailed(true)}/> : initial(agentCard.name)}<i className="aw-dot"/></span>
+            <div className="aw-agent-text"><b>{agentCard.name}</b><small>{c.design.texts.agent_title || 'Консультант'}</small></div>
+        </div>}
         {preview && <div className="aw-sr">Предпросмотр · сообщения не отправляются</div>}
         <div ref={scroll} className="aw-body" onScroll={() => {const el = scroll.current!; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; markRead();}}>
             {offlineInvite && <Card title={offlineInvite.title || c.design.texts.offline_title} onClose={() => setOfflineInvite(null)}><p style={{whiteSpace: 'pre-wrap'}}>{offlineInvite.text}</p></Card>}

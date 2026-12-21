@@ -20,6 +20,7 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:login');
 });
 Route::post('/logout', [AuthController::class, 'destroy'])->middleware('auth')->name('logout');
+Route::get('/avatars/{user}/public', [AvatarController::class, 'publicShow'])->middleware(['signed:relative', 'throttle:120,1'])->whereNumber('user')->name('avatars.public');
 Route::get('/avatars/{user}', [AvatarController::class, 'show'])->middleware(['auth', 'tenant'])->whereNumber('user')->name('avatars.show');
 Route::middleware(['auth', 'tenant'])->prefix('settings')->group(function () {
     Route::post('/profile/avatar', [AvatarController::class, 'store']);

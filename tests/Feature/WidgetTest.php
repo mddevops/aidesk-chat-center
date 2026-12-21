@@ -371,3 +371,31 @@ it('publishes with defaults and names the organization in the standard consent w
     $page = $this->get('/widget/v1/channels/'.$widget['channel_public_id'].'/consent')->assertOk();
     expect($page->getContent())->toContain(e(Organization::findOrFail($owner->organization_id)->name))->not->toContain('адрес:');
 });
+
+it('shows one online operator in the widget with first name and photo only, and serves uploaded photos through signed links', function () {
+    Storage::fake('local');
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site);
+    $this->getJson($base.'/configuration')->assertJsonPath('data.configuration.agent', null);
+
+    $operator = User::factory()->create(['organization_id' => $owner->organization_id, 'role' => Role::Operator, 'name' => 'Мария Иванова', 'email' => 'maria.private@example.test']);
+    $operator->forceFill(['avatar_seed' => 'photo:female_01'])->save();
+    app(TenantContext::class)->set($owner->organization_id);
+    OperatorState::create(['user_id' => $operator->id, 'status' => 'available', 'heartbeat_at' => now(), 'capacity' => 2]);
+    app(TenantContext::class)->clear();
+
+    $response = $this->getJson($base.'/configuration')->assertJsonPath('data.configuration.agent', ['name' => 'Мария', 'avatar_url' => '/images/avatars/operators/female/female_01.webp']);
+    expect($response->getContent())->not->toContain('Иванова')->not->toContain('maria.private');
+
+    Storage::disk('local')->put('avatars/own.jpg', 'jpeg-bytes');
+    $operator->forceFill(['avatar_seed' => null, 'avatar_path' => 'avatars/own.jpg'])->save();
+    $url = $this->getJson($base.'/configuration')->json('data.configuration.agent.avatar_url');
+    expect($url)->toStartWith('/avatars/'.$operator->id.'/public?');
+    $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+    $this->get('/avatars/'.$operator->id.'/public')->assertForbidden();
+    $this->get($url.'0')->assertForbidden();
+
+    [$other, $otherSite] = widgetOwner();
+    [, $hidden] = widgetPublished($this, $other, $otherSite, ['options' => ['show_agent' => false]]);
+    $this->getJson($hidden.'/configuration')->assertJsonPath('data.configuration.agent', null);
+});

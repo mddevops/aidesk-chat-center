@@ -24,6 +24,20 @@ class AvatarController extends Controller
         ]);
     }
 
+    /** Photo of the consultant shown in the website widget: reachable only through a short-lived signed link. */
+    public function publicShow(int $user)
+    {
+        $member = User::where('is_active', true)->findOrFail($user);
+        abort_unless($member->avatar_path && Storage::disk(self::DISK)->exists($member->avatar_path), 404);
+
+        return Storage::disk(self::DISK)->response($member->avatar_path, null, [
+            'Cache-Control' => 'public, max-age=3600',
+            'Content-Type' => 'image/jpeg',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cross-Origin-Resource-Policy' => 'cross-origin',
+        ]);
+    }
+
     /** Upload: validated, centre-cropped to a square and re-encoded, so no original bytes or metadata are stored. */
     public function store(Request $request)
     {

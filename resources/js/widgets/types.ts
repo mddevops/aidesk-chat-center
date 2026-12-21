@@ -15,7 +15,7 @@ export type WidgetConfig = {
     department_ids: number[];
     departments?: {id: number; name: string}[];
     name: string;
-    options: {language?: 'ru'; sounds: boolean; hide_when_offline: boolean; deferred_load: boolean; track_visitors?: boolean};
+    options: {language?: 'ru'; sounds: boolean; hide_when_offline: boolean; deferred_load: boolean; track_visitors?: boolean; show_agent?: boolean};
     rating: {enabled: boolean; scale: 2 | 3 | 5; logic: 'messages' | 'resolved'; after_messages: number; text_before: string; text_positive: string; text_negative: string};
     operators?: {user_ids: number[]};
     buttons: {enabled: boolean; items: string[]};
@@ -28,12 +28,14 @@ export type WidgetConfig = {
         client_message: string;
         pattern: string;
         icon: string;
-        texts: {online_title: string; offline_title: string; offline_message: string; header_title: string; header_subtitle: string; greeting: string};
+        texts: {online_title: string; offline_title: string; offline_message: string; header_title: string; header_subtitle: string; agent_title?: string; greeting: string};
     };
     auto_actions: {rules: Rule[]};
     contact_form: {when: 'before' | 'during'; fields: FormField[]};
     consents: {personal: {type: 'standard' | 'custom'; company: string; address: string; url: string | null}; mailing: {enabled: boolean; url: string | null}};
     captcha: {enabled: boolean; site_key: string; threshold?: number; secret_set?: boolean; secret_key?: string};
     online?: boolean;
+    /** The consultant shown in the window header while operators are online: first name and photo only. */
+    agent?: {name: string; avatar_url: string | null} | null;
     consent_url?: string;
 };
