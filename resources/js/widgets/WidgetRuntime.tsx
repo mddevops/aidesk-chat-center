@@ -5,7 +5,7 @@ import {EMOJI} from './emoji';
 import {isDark, rootVars, STATIC_CSS} from './theme';
 import type {WidgetConfig} from './types';
 
-type Message = {delivery_status: string; created_at: string; id: number; sequence: number; body: string; sender_type: string; operator_name: string | null; attachments: {id: number; name: string}[]};
+type Message = {delivery_status: string; created_at: string; id: number; sequence: number; body: string; sender_type: string; operator_name: string | null; operator_avatar_url?: string | null; kind?: string; attachments: {id: number; name: string}[]};
 type Pending = {client_message_id: string; body: string; attachment_ids: number[]};
 export type PreviewView = 'chat' | 'buttons' | 'rating' | 'contact' | 'consent' | 'offline';
 type Waiter = {resolve: (value: string) => void; reject: () => void};
@@ -58,6 +58,12 @@ function Card({children, title, onClose}: {children: ReactNode; title?: string; 
     return <section className="aw-card" aria-label={title}>{onClose && <button type="button" className="aw-card-x" aria-label="Закрыть" onClick={onClose}>×</button>}{title && <h3>{title}</h3>}{children}</section>;
 }
 
+/** Round photo with the first letter as a fallback when there is no photo or it fails to load. */
+function Face({name, url, className, children}: {name: string; url: string | null; className: string; children?: React.ReactNode}) {
+    const [failed, setFailed] = useState<string | null>(null);
+    return <span className={className} aria-hidden="true">{url && failed !== url ? <img src={url} alt="" onError={() => setFailed(url)}/> : initial(name)}{children}</span>;
+}
+
 export function WidgetRuntime({configuration: c, channel = '', parentOrigin = '', preview = false, previewView = 'chat', embedded = false, compact = false, onClose}: {configuration: WidgetConfig; channel?: string; parentOrigin?: string; preview?: boolean; previewView?: PreviewView; embedded?: boolean; compact?: boolean; onClose?: () => void}) {
     const [credential, setCredential] = useState<string | null>(null);
     const token = useRef<string | null>(null);
@@ -83,7 +89,6 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const input = useRef<HTMLTextAreaElement>(null);
     const [online, setOnline] = useState(c.online ?? true);
     const [agent, setAgent] = useState(c.agent ?? null);
-    const [photoFailed, setPhotoFailed] = useState(false);
     const [mobile, setMobile] = useState(false);
     const [invites, setInvites] = useState<string[]>([]);
     const [notes, setNotes] = useState<string[]>([]);
@@ -297,23 +302,24 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const subtitle = online ? c.design.texts.header_subtitle : 'Ответим при первой возможности';
     const previewMessages: Message[] = preview && previewView === 'chat' ? [{id: 1, sequence: 1, sender_type: 'visitor', operator_name: null, body: 'Здравствуйте! Подскажите по наличию', created_at: new Date().toISOString(), delivery_status: 'read', attachments: []}] : [];
     const shown = preview ? previewMessages : messages;
-    const agentCard = c.options.show_agent !== false && online ? (preview ? {name: 'Мария', avatar_url: '/images/avatars/operators/female/female_01.webp'} : agent) : null;
+    // The header shows whoever answered last, otherwise the consultant who is online now.
+    const replier = [...messages].reverse().find(m => m.sender_type === 'operator' && m.kind === 'message' && m.operator_name);
+    const agentCard = c.options.show_agent === false ? null : preview ? (online ? {name: 'Мария', avatar_url: '/images/avatars/operators/female/female_01.webp'} : null)
+        : replier ? {name: replier.operator_name!, avatar_url: replier.operator_avatar_url ?? null} : online ? agent : null;
     const consentLabel = <>Я даю <a href={c.consent_url || '#'} target="_blank" rel="noopener noreferrer">согласие</a> на обработку персональных данных</>;
     const quickItems = c.buttons.enabled && !shown.length && !queued ? c.buttons.items.filter(Boolean) : [];
 
     return <section className={`aw-root aw-win${dark ? ' aw-dark' : ''}${mobile ? ' aw-flat' : ''}`} style={vars} aria-label="Чат с оператором">
         <style>{STATIC_CSS + (embedded ? '' : 'html,body,#widget-root{height:100%;margin:0}')}</style>
-        <header className={`aw-head${resizable ? ' aw-drag' : ''}`} {...(resizable ? drag : {})} title={resizable ? 'Потяните, чтобы изменить размер окна' : undefined}>
-            <div className="aw-head-title">{title}</div>
-            <div className="aw-head-sub">{subtitle}</div>
+        <header className={`aw-head${resizable ? ' aw-drag' : ''}${agentCard ? ' aw-has-agent' : ''}`} {...(resizable ? drag : {})} title={resizable ? 'Потяните, чтобы изменить размер окна' : undefined}>
+            {agentCard ? <div className="aw-agent">
+                <Face name={agentCard.name} url={agentCard.avatar_url} className="aw-agent-ph"><i className={online ? 'aw-dot' : 'aw-dot aw-dot-off'}/></Face>
+                <div className="aw-agent-text"><b>{agentCard.name}</b><small>{c.design.texts.agent_title || 'Консультант'}</small></div>
+            </div> : <><div className="aw-head-title">{title}</div><div className="aw-head-sub">{subtitle}</div></>}
             <button type="button" className="aw-x" aria-label="Закрыть чат" onClick={() => {onClose?.(); post('aidesk:close');}}>×</button>
             {live && <span role="status" className="aw-sr">Обновления подключены</span>}
         </header>
-        {agentCard && <div className="aw-agent">
-            <span className="aw-agent-ph" aria-hidden="true">{agentCard.avatar_url && !photoFailed ? <img src={agentCard.avatar_url} alt="" onError={() => setPhotoFailed(true)}/> : initial(agentCard.name)}<i className="aw-dot"/></span>
-            <div className="aw-agent-text"><b>{agentCard.name}</b><small>{c.design.texts.agent_title || 'Консультант'}</small></div>
-        </div>}
-        {preview && <div className="aw-sr">Предпросмотр · сообщения не отправляются</div>}
+       {preview && <div className="aw-sr">Предпросмотр · сообщения не отправляются</div>}
         <div ref={scroll} className="aw-body" onScroll={() => {const el = scroll.current!; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; markRead();}}>
             {offlineInvite && <Card title={offlineInvite.title || c.design.texts.offline_title} onClose={() => setOfflineInvite(null)}><p style={{whiteSpace: 'pre-wrap'}}>{offlineInvite.text}</p></Card>}
             {(preview ? previewView === 'offline' : false) && <Card title={c.design.texts.offline_title}><p style={{whiteSpace: 'pre-wrap'}}>{c.design.texts.offline_message}</p></Card>}
@@ -321,7 +327,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             {invites.map(text => <div className="aw-row" key={text}><span className="aw-avatar" aria-hidden="true">{initial(c.name)}</span><div className="aw-bubble-msg">{text}</div></div>)}
             {quickItems.length > 0 && <div className="aw-quick">{quickItems.map((text, index) => <button key={index} type="button" onClick={() => quick(text)}>{text}</button>)}</div>}
             <div aria-live="polite" aria-label="Сообщения">{shown.map(m => <div key={m.id} className={`aw-row${m.sender_type === 'visitor' ? ' aw-me' : ''}`}>
-                {m.sender_type !== 'visitor' && <span className="aw-avatar" aria-hidden="true">{initial(m.operator_name || c.name)}</span>}
+                {m.sender_type !== 'visitor' && <Face name={m.operator_name || c.name} url={m.operator_avatar_url ?? null} className="aw-avatar"/>}
                 <div className="aw-bubble-msg">
                     {m.sender_type !== 'visitor' && <small className="aw-meta" style={{marginTop: 0, marginBottom: 2}}>{m.operator_name || 'Консультант'}</small>}
                     <div>{m.body}</div>

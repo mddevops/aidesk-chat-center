@@ -78,11 +78,12 @@ it('keeps notes private and checks tenant policies before returning message hist
     Queue::fake();
     [$org, $owner, $channel] = chatTenant();
     [$base, $token] = chatBrowser($this, $channel);
+    $owner->forceFill(['name' => 'Мария Иванова', 'avatar_seed' => 'photo:female_02'])->save();
     chatSend($this, $base)->assertCreated();
     $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
     $this->actingAs($owner)->postJson('/api/v1/conversations/'.$conversation->id.'/messages', ['body' => 'Только для команды', 'kind' => 'note', 'client_message_id' => (string) Str::uuid()])->assertCreated();
     $this->postJson('/api/v1/conversations/'.$conversation->id.'/messages', ['body' => 'Добрый день', 'kind' => 'message', 'client_message_id' => (string) Str::uuid()])->assertCreated();
-    $this->withHeader('Authorization', 'Bearer '.$token)->getJson($base.'/messages')->assertJsonCount(2, 'data')->assertJsonMissing(['body' => 'Только для команды'])->assertJsonPath('data.1.sequence', 3);
+    $this->withHeader('Authorization', 'Bearer '.$token)->getJson($base.'/messages')->assertJsonCount(2, 'data')->assertJsonMissing(['body' => 'Только для команды'])->assertJsonPath('data.1.sequence', 3)->assertJsonPath('data.1.operator_name', 'Мария')->assertJsonPath('data.1.operator_avatar_url', '/images/avatars/operators/female/female_02.webp')->assertJsonMissing(['operator_name' => 'Мария Иванова']);
     [, $foreign] = chatTenant();
     $this->actingAs($foreign)->getJson('/api/v1/conversations/'.$conversation->id.'/messages')->assertNotFound();
     $analyst = User::factory()->create(['organization_id' => $org->id, 'role' => Role::Analyst]);

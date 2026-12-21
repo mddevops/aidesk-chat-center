@@ -20,6 +20,17 @@ class ChatPayload
         ];
     }
 
+    /** Message as the website visitor sees it: the operator is shown by first name and public photo only. */
+    public static function visitorMessage(Message $message): array
+    {
+        $payload = self::message($message);
+        $operator = $message->operator;
+        $payload['operator_name'] = $operator ? (preg_split('/\s+/u', trim($operator->name))[0] ?: null) : null;
+        $payload['operator_avatar_url'] = $operator && $message->sender_type === 'operator' ? $operator->publicAvatarUrl() : null;
+
+        return $payload;
+    }
+
     public static function attachment(Attachment $file): array
     {
         return $file->only(['id', 'name', 'mime', 'size']);

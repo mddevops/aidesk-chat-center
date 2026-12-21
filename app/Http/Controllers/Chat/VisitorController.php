@@ -141,21 +141,21 @@ class VisitorController extends Controller
     {
         $data = $request->validate(['after_sequence' => ['sometimes', 'integer', 'min:0']]);
         $conversation = $this->conversation($request);
-        $messages = $conversation ? Message::with(['attachments', 'operator:id,name'])->where('conversation_id', $conversation->id)->where('kind', 'message')->where('sequence', '>', $data['after_sequence'] ?? 0)->orderBy('sequence')->limit(101)->get() : collect();
+        $messages = $conversation ? Message::with(['attachments', 'operator:id,name,avatar_seed,avatar_path'])->where('conversation_id', $conversation->id)->where('kind', 'message')->where('sequence', '>', $data['after_sequence'] ?? 0)->orderBy('sequence')->limit(101)->get() : collect();
 
         $readHead = $conversation ? (int) ConversationRead::where('conversation_id', $conversation->id)->max('last_read_sequence') : 0;
         $readHead = $conversation ? (int) Message::where('conversation_id', $conversation->id)->where('kind', 'message')->where('sequence', '<=', $readHead)->max('sequence') : 0;
         $hasMore = $messages->count() > 100;
         $messages = $messages->take(100);
 
-        return response()->json(['data' => $messages->map(fn ($message) => [...ChatPayload::message($message), 'delivery_status' => $message->sender_type === 'visitor' && $message->sequence <= $readHead ? 'read' : 'stored']), 'meta' => ['operator_read_sequence' => $readHead, 'last_sequence' => $conversation?->last_public_sequence ?? 0, 'next_after_sequence' => $messages->last()?->sequence ?? (int) ($data['after_sequence'] ?? 0), 'has_more' => $hasMore]]);
+        return response()->json(['data' => $messages->map(fn ($message) => [...ChatPayload::visitorMessage($message), 'delivery_status' => $message->sender_type === 'visitor' && $message->sequence <= $readHead ? 'read' : 'stored']), 'meta' => ['operator_read_sequence' => $readHead, 'last_sequence' => $conversation?->last_public_sequence ?? 0, 'next_after_sequence' => $messages->last()?->sequence ?? (int) ($data['after_sequence'] ?? 0), 'has_more' => $hasMore]]);
     }
 
     public function send(Request $request, SendMessage $action)
     {
         [$message, $created] = $action->visitor($request->attributes->get('visitor_session'), MessageData::fromRequest($request));
 
-        return response()->json(['data' => ChatPayload::message($message)], $created ? 201 : 200);
+        return response()->json(['data' => ChatPayload::visitorMessage($message)], $created ? 201 : 200);
     }
 
     public function rate(Request $request)
