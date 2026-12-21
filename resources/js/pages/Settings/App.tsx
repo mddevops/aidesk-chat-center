@@ -70,7 +70,7 @@ function General({ preferences }: { preferences: Preferences }) {
                 <Row title="Тема" hint="«Как в системе» следует настройке вашей операционной системы.">
                     <div className="w-48"><SelectField label="Тема" value={preferences.theme} onValueChange={(value) => updatePreferences({ theme: value as Preferences['theme'] })} options={[{ value: 'light', label: 'Светлая' }, { value: 'dark', label: 'Тёмная' }, { value: 'system', label: 'Как в системе' }]} /></div>
                 </Row>
-                <Row title="Браузерные уведомления" hint={!supported ? 'Этот браузер не поддерживает уведомления.' : permission === 'denied' ? 'Уведомления запрещены в настройках браузера для этого сайта. Разрешите их в адресной строке и включите переключатель снова.' : 'Показывает уведомление о новом сообщении клиента, когда вкладка в фоне. В уведомлении нет имён и текста сообщения.'}>
+                <Row title="Браузерные уведомления" hint={!supported ? 'Этот браузер не поддерживает уведомления.' : permission === 'denied' ? 'Уведомления запрещены в настройках браузера для этого сайта. Разрешите их в адресной строке и включите переключатель снова.' : 'Каждый сотрудник включает уведомления сам. Браузер спросит разрешение при первом включении. Уведомление появляется, когда вкладка в фоне, и не содержит имени и текста сообщения.'}>
                     <Switch aria-label="Браузерные уведомления" checked={preferences.browserNotifications && permission === 'granted'} disabled={!supported || permission === 'denied'} onCheckedChange={(value) => void toggleNotifications(value)} />
                 </Row>
             </div>

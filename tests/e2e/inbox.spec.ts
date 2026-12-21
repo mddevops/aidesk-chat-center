@@ -143,7 +143,8 @@ test('operator Inbox handles realtime messages, safe retries, notes, files, quic
         await page.screenshot({path:info.outputPath('inbox-light.png')});
         if(mobile) await page.getByRole('button',{name:'Показать или скрыть боковую панель',exact:true}).click();
         await page.getByRole('button',{name:'Меню аккаунта',exact:true}).click();
-        await page.getByRole('menuitem',{name:'Включить тёмную тему',exact:true}).click();
+        await page.getByRole('radio',{name:'Тёмная',exact:true}).click();
+        await page.keyboard.press('Escape');
         await expect(page.locator('html')).toHaveClass('dark');
         await page.screenshot({path:info.outputPath('inbox-dark.png')});
         expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();

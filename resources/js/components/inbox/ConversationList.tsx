@@ -1,5 +1,5 @@
 import {useEffect, useState, type ReactNode} from 'react';
-import {ArrowDown, Inbox, LoaderCircle, Pin, Search, SearchX, SlidersHorizontal, X} from 'lucide-react';
+import {ArrowDown, Inbox, LoaderCircle, MessagesSquare, Pin, Search, SearchX, SlidersHorizontal, UserRound, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
@@ -14,10 +14,10 @@ import {type Conversation, type Entry, statuses} from './types';
 export type ListFilters = {status: string; channel: string; department: string};
 export type ListView = 'incoming' | 'mine' | 'all';
 
-const TABS: {id: ListView; label: string; short: string}[] = [
-    {id: 'incoming', label: 'Входящие', short: 'Входящие'},
-    {id: 'mine', label: 'Мои диалоги', short: 'Мои'},
-    {id: 'all', label: 'Все диалоги', short: 'Все'},
+const TABS: {id: ListView; label: string; short: string; icon: typeof Inbox}[] = [
+    {id: 'incoming', label: 'Входящие', short: 'Входящие', icon: Inbox},
+    {id: 'mine', label: 'Мои диалоги', short: 'Мои', icon: UserRound},
+    {id: 'all', label: 'Все диалоги', short: 'Все', icon: MessagesSquare},
 ];
 const STATUS_OPTIONS = [{id: 'pending', label: 'В очереди'}, {id: 'open', label: 'В работе'}, {id: 'closed', label: 'Завершённые'}];
 const TONES = {calm: 'text-muted-foreground', warn: 'font-medium text-amber-600 dark:text-amber-400', late: 'font-medium text-red-600 dark:text-red-400'};
@@ -96,7 +96,8 @@ export function ConversationList({view, onView, search, onSearch, filters, onFil
                 <TabsList className="h-10 w-full" aria-label="Раздел диалогов">
                     {TABS.map(tab => {
                         const count = tab.id === 'incoming' ? counts.incoming : tab.id === 'mine' ? counts.mine : 0;
-                        return <TabsTrigger key={tab.id} value={tab.id} aria-label={tab.label} className="min-w-0 px-1.5">
+                        return <TabsTrigger key={tab.id} value={tab.id} aria-label={tab.label} className="min-w-0 gap-1 px-1.5">
+                            <tab.icon className="size-3.5 shrink-0"/>
                             <span className="truncate">{tab.short}</span>
                             {count > 0 && <span className={cn('rounded-full px-1.5 text-xs font-medium', view === tab.id ? 'bg-primary text-primary-foreground' : 'bg-foreground/10')}>{count}</span>}
                         </TabsTrigger>;

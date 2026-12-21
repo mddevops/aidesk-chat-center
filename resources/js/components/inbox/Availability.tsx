@@ -64,11 +64,11 @@ export function Availability() {
     const {state, busy, option} = useAvailability();
     return <DropdownMenu>
         <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" aria-label="Доступность оператора" disabled={!state || busy} className="gap-2">
+            <Button variant="outline" size="sm" aria-label="Доступность оператора" disabled={!state || busy} className="h-9 gap-2 rounded-full px-3">
                 <span className={cn('size-2 rounded-full', option.dot)}/><span className="hidden sm:inline">{option.label}</span><ChevronDown className="text-muted-foreground size-3.5"/>
             </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuContent align="end" sideOffset={8} collisionPadding={12} className="w-52">
             <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Ваш статус</DropdownMenuLabel>
             <DropdownMenuSeparator/>
             <AvailabilityItems/>

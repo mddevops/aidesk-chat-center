@@ -1,13 +1,63 @@
 import { Link, router } from '@inertiajs/react';
-import { LogOut, Moon, Settings2, Sun, UserRound } from 'lucide-react';
-import { AvailabilityItems } from '@/components/inbox/Availability';
+import { LogOut, Monitor, Moon, Settings2, Sun, UserRound } from 'lucide-react';
+import { AvailabilityItems, useAvailability } from '@/components/inbox/Availability';
 import { UserAvatar } from '@/components/UserAvatar';
-import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
-import { updatePreferences, usePreferences } from '@/lib/preferences';
+import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu';
+import { updatePreferences, usePreferences, type Preferences } from '@/lib/preferences';
+import { cn } from '@/lib/utils';
+
+const THEMES: { value: Preferences['theme']; label: string; icon: typeof Sun }[] = [
+    { value: 'light', label: 'Светлая', icon: Sun },
+    { value: 'dark', label: 'Тёмная', icon: Moon },
+    { value: 'system', label: 'Системная', icon: Monitor },
+];
+
+function StatusSubmenu() {
+    const { option } = useAvailability();
+    return (
+        <DropdownMenuSub>
+            <DropdownMenuSubTrigger className="gap-2" aria-label={`Статус: ${option.label}`}>
+                <span aria-hidden="true" className={cn('size-2.5 shrink-0 rounded-full', option.dot)} />
+                <span className="flex-1">Статус</span>
+                <span className="text-muted-foreground text-xs">{option.label}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-52" sideOffset={6}>
+                <AvailabilityItems />
+            </DropdownMenuSubContent>
+        </DropdownMenuSub>
+    );
+}
+
+function ThemeSwitch() {
+    const preferences = usePreferences();
+    return (
+        <div className="px-2 py-1.5">
+            <p className="text-muted-foreground mb-1.5 text-xs">Тема</p>
+            <div role="radiogroup" aria-label="Тема" className="bg-muted grid grid-cols-3 gap-0.5 rounded-lg p-0.5">
+                {THEMES.map(({ value, label, icon: Icon }) => {
+                    const active = preferences.theme === value;
+                    return (
+                        <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            aria-label={label}
+                            title={label}
+                            className={cn('flex h-8 items-center justify-center rounded-md transition-colors', active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                            onPointerDown={(event) => event.preventDefault()}
+                            onClick={() => updatePreferences({ theme: value })}
+                        >
+                            <Icon className="size-4" />
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
 
 export function UserMenuContent({ user, operator, platform = false, onNavigate }: { user: { id: number; name: string; email: string; avatar_url?: string | null }; operator: boolean; platform?: boolean; onNavigate?: () => void }) {
-    const preferences = usePreferences();
-    const dark = preferences.theme === 'dark' || (preferences.theme === 'system' && document.documentElement.classList.contains('dark'));
     return (
         <>
             <DropdownMenuLabel className="p-0 font-normal">
@@ -22,25 +72,21 @@ export function UserMenuContent({ user, operator, platform = false, onNavigate }
             {operator && (
                 <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Ваш статус</DropdownMenuLabel>
-                    <AvailabilityItems />
+                    <StatusSubmenu />
                 </>
             )}
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
                 {!platform && <>
-                <DropdownMenuItem asChild>
-                    <Link href="/settings/profile" className="cursor-pointer" onClick={onNavigate}><UserRound />Мой профиль</Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                    <Link href="/settings/app" className="cursor-pointer" onClick={onNavigate}><Settings2 />Настройки приложения</Link>
-                </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                        <Link href="/settings/profile" className="cursor-pointer" onClick={onNavigate}><UserRound />Мой профиль</Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                        <Link href="/settings/app" className="cursor-pointer" onClick={onNavigate}><Settings2 />Настройки приложения</Link>
+                    </DropdownMenuItem>
                 </>}
-                <DropdownMenuItem onClick={() => updatePreferences({ theme: dark ? 'light' : 'dark' })}>
-                    {dark ? <Sun /> : <Moon />}
-                    {dark ? 'Включить светлую тему' : 'Включить тёмную тему'}
-                </DropdownMenuItem>
             </DropdownMenuGroup>
+            <ThemeSwitch />
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => { onNavigate?.(); router.post('/logout'); }}>
                 <LogOut />

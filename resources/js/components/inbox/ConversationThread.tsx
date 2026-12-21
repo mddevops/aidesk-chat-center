@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { ArrowDown, ArrowLeft, Check, CheckCheck, Copy, FileText, LoaderCircle, PanelRight, RotateCw, StickyNote, UserRoundPlus, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Check, CheckCheck, Copy, FileText, LoaderCircle, PanelRight, PanelRightClose, PanelRightOpen, RotateCw, StickyNote, UserRoundPlus, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -7,6 +7,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { channelMeta, ContactAvatar, StatusDot } from './channel';
+import { Badge } from '@/components/ui/badge';
+
+function ChannelMark({ kind }: { kind: string }) {
+    const meta = channelMeta(kind), Icon = meta.icon;
+    return <span title={meta.label} className={`inline-grid size-4 shrink-0 place-items-center rounded-full text-[9px] font-bold ${meta.className}`}>{Icon ? <Icon className="size-2.5"/> : meta.glyph}</span>;
+}
 import { Composer } from './Composer';
 import { ConversationActions } from './ConversationActions';
 import { canonicalPhone, dayKey, dayLabel, splitPhones } from './format';
@@ -192,13 +198,13 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
                 {conversation ? <ContactAvatar name={conversation.contact.name} seed={conversation.avatar_seed} kind={conversation.channel.kind}/> : <Skeleton className="size-10 rounded-full"/>}
                 <div className="min-w-0">
                     <h2 className="truncate text-sm font-semibold sm:text-base">{conversation?.contact.name || 'Загрузка диалога…'}</h2>
-                    {conversation && <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs"><span className="truncate">{channelMeta(conversation.channel.kind).label} · № {conversation.id}</span><span aria-hidden="true">·</span><StatusDot status={conversation.status}/><span className="shrink-0">{statuses[conversation.status]}</span>{conversation.assigned_user && <span className="hidden truncate sm:inline">· {conversation.assigned_user.name}</span>}</p>}
+                    {conversation && <p className="text-muted-foreground mt-0.5 flex min-w-0 items-center gap-1.5 text-xs"><ChannelMark kind={conversation.channel.kind}/><span className="truncate">{channelMeta(conversation.channel.kind).label}</span><span className="hidden sm:inline">№ {conversation.id}</span><Badge variant="secondary" className="h-5 gap-1 px-1.5 font-normal"><StatusDot status={conversation.status}/>{statuses[conversation.status]}</Badge>{conversation.assigned_user && <span className="hidden truncate md:inline">{conversation.assigned_user.name}</span>}</p>}
                 </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
                 {conversation && <ConversationActions conversation={conversation} operators={operators} departments={departments} onChanged={onChanged} onUpdated={updated=>{setConversation(updated);onContact(updated);}} onLeft={onLeft} onConflict={onConflict} onError={setError}/>}
                 <Button variant="ghost" size="icon" className="size-8 xl:hidden" aria-label="Открыть карточку клиента" onClick={onCard}><PanelRight/></Button>
-                <Button variant="ghost" size="icon" className="hidden size-8 xl:inline-flex" aria-label="Показать или скрыть панель клиента" aria-pressed={!cardCollapsed} onClick={onToggleCard}><PanelRight/></Button>
+                <Button variant="ghost" size="icon" className="hidden size-8 xl:inline-flex" aria-label="Показать или скрыть панель клиента" aria-pressed={!cardCollapsed} onClick={onToggleCard}>{cardCollapsed ? <PanelRightOpen/> : <PanelRightClose/>}</Button>
             </div>
         </header>
         {conversation && !conversation.permissions.reply && conversation.status !== 'closed' && <div role="status" className="bg-muted/50 text-muted-foreground border-b px-5 py-2 text-xs">{conversation.permissions.accept ? 'Примите диалог, чтобы ответить клиенту.' : 'Режим наблюдения. Отправка и отметка прочтения недоступны.'}</div>}

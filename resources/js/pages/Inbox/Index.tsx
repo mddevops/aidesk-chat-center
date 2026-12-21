@@ -1,14 +1,13 @@
 import { Head, usePage } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, BellRing, MessageSquare, RefreshCw, X } from 'lucide-react';
+import { MessageSquare, X } from 'lucide-react';
 import AppLayout from '@/layouts/app-layout';
 import { api, ApiError } from '@/lib/api';
 import { createEcho } from '@/lib/echo';
 import { comboFromEvent, HOTKEY_EVENT, type HotkeyAction } from '@/lib/hotkeys';
-import { getPreferences, updatePreferences, usePreferences } from '@/lib/preferences';
+import { getPreferences, usePreferences } from '@/lib/preferences';
 import { playSound } from '@/lib/sounds';
 import { Button } from '@/components/ui/button';
-import { HeaderActions } from '@/components/HeaderActions';
 import { ClientDrawer } from '@/components/inbox/ClientDrawer';
 import { ConversationList, type ListFilters, type ListView } from '@/components/inbox/ConversationList';
 import { ClientCard } from '@/components/inbox/ClientCard';
@@ -39,11 +38,8 @@ export default function InboxPage() {
     const [detail, setDetail] = useState<Conversation|null>(null);
     const [cardOpen, setCardOpen] = useState(false);
     const [tick, setTick] = useState(0);
-    const [connection, setConnection] = useState('Подключаемся…');
     const [toast, setToast] = useState<{text:string; id:number}|null>(null);
     const preferences = usePreferences();
-    const [permission, setPermission] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
-    const notifications = permission==='granted' && preferences.browserNotifications;
     const rowsRef = useRef<Conversation[]>([]);
     const drafts = useRef(new Map<number,Draft>());
     const mounted = useRef(true);
@@ -94,8 +90,8 @@ export default function InboxPage() {
                 if(typeof Notification!=='undefined'&&Notification.permission==='granted'&&getPreferences().browserNotifications&&document.hidden){const notification=new Notification('Dealershtab Чат',{body:'Получено новое сообщение клиента',tag:notice.event_id});notification.onclick=()=>{window.focus();choose(notice.data.conversation_id);notification.close();};}
             }
         };
-        echo.private(`organizations.${organization.id}.operators.${auth.user.id}`).subscribed(()=>{setConnection('Обновления онлайн');fetchCurrent.current();}).error(()=>setConnection('Нет подписки · опрос 15 с')).listen('.chat.message_available.v1',onNotice).listen('.chat.conversation_changed.v1',onNotice);
-        const state=(value:{current:string})=>{setConnection(value.current==='connected'?'Подключаем диалоги…':'Переподключаемся · опрос 15 с');if(value.current==='connected')fetchCurrent.current();};
+        echo.private(`organizations.${organization.id}.operators.${auth.user.id}`).subscribed(()=>{fetchCurrent.current();}).listen('.chat.message_available.v1',onNotice).listen('.chat.conversation_changed.v1',onNotice);
+        const state=(value:{current:string})=>{if(value.current==='connected')fetchCurrent.current();};
         echo.connector.pusher.connection.bind('state_change',state);
         return()=>{echo.connector.pusher.connection.unbind('state_change',state);echo.disconnect();};
     },[auth.user?.id,organization.id,choose,refreshList]);
@@ -119,11 +115,6 @@ export default function InboxPage() {
     const openSearch=(phone:string)=>{setSearch(phone);setView('all');choose(null);};
     const toggleCard=()=>setPanelCollapsed(value=>{const next=!value;try{localStorage.setItem(PANEL_KEY,next?'1':'0');}catch{/* Not persisted in private mode. */}return next;});
     return <><Head title={unread ? `(${unread}) Диалоги` : 'Диалоги'}/>
-        <HeaderActions>
-            <span className="text-muted-foreground flex items-center gap-1.5 text-xs" role="status" title={connection}><span className={`size-2 rounded-full ${connection==='Обновления онлайн'?'bg-emerald-500':'bg-amber-500'}`}/><span className="hidden xl:inline">{connection}</span></span>
-            <Button className="hidden sm:inline-flex" variant="ghost" size="icon" aria-label="Обновить диалоги" onClick={()=>fetchCurrent.current()}><RefreshCw/></Button>
-            <Button variant="outline" size="icon" aria-label={notifications?'Уведомления включены':'Включить уведомления браузера'} disabled={typeof Notification==='undefined'} onClick={async()=>{if(typeof Notification==='undefined')return;if(Notification.permission==='granted'){updatePreferences({browserNotifications:!preferences.browserNotifications});setToast({text:preferences.browserNotifications?'Уведомления выключены':'Уведомления включены',id:0});return;}const result=await Notification.requestPermission();setPermission(result);if(result==='granted')updatePreferences({browserNotifications:true});setToast({text:result==='granted'?'Уведомления включены':'Разрешение можно изменить в настройках браузера',id:0});}}>{notifications?<BellRing/>:<Bell/>}</Button>
-        </HeaderActions>
         <div className="flex min-h-0 flex-1 overflow-hidden bg-background">
             <ConversationList className={selected?'hidden md:flex':'flex'} view={view} onView={next=>{setView(next);choose(null);}} search={search} onSearch={setSearch} filters={filters} onFilters={setFilters} counts={counts} channels={channels} departments={departments} rows={rows} loading={loading} error={error} hasMore={!!cursor} moreBusy={moreBusy} onMore={()=>void loadMore()} selected={selected} onSelect={choose}/>
             <main className={`${selected?'flex':'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>{selected

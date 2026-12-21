@@ -15,7 +15,7 @@ const THEME_KEY = 'aidesk-theme';
 
 export const DEFAULT_PREFERENCES: Preferences = {
     theme: 'system',
-    browserNotifications: true,
+    browserNotifications: false,
     sounds: {enabled: true, newConversation: 'default', message: 'pop', visitor: 'off'},
     hotkeys: DEFAULT_HOTKEYS,
 };

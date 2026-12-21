@@ -46,7 +46,7 @@ function NavUserMenu({ operator, option }: { operator: boolean; option?: { label
                             <ChevronsUpDown className="ml-auto size-4" />
                         </SidebarMenuButton>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent className="w-(--radix-dropdown-menu-trigger-width) min-w-60 rounded-lg" side={isMobile ? 'bottom' : state === 'collapsed' ? 'right' : 'top'} align="end" sideOffset={4}>
+                    <DropdownMenuContent className="w-64 rounded-lg" side={isMobile ? 'bottom' : state === 'collapsed' ? 'right' : 'top'} align="start" sideOffset={8} collisionPadding={12}>
                         <UserMenuContent user={user} operator={operator} platform={platform} onNavigate={() => setOpenMobile(false)} />
                     </DropdownMenuContent>
                 </DropdownMenu>

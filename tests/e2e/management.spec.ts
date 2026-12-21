@@ -73,8 +73,9 @@ test('management menu, profile, application settings and channel list work for t
     // The status can be changed from the account menu on every page.
     const accountMenu=async()=>{if(mobile&&!(await page.getByRole('button',{name:'Меню аккаунта'}).isVisible()))await page.getByRole('button',{name:'Показать или скрыть боковую панель'}).first().click();await page.getByRole('button',{name:'Меню аккаунта'}).click();};
     await accountMenu();
+    await page.getByRole('menuitem',{name:/^Статус:/}).click();
     await page.getByRole('menuitemradio',{name:'Принимаю чаты'}).click();
     await expect.poll(async()=>(await(await page.request.get('/api/v1/availability')).json()).data.status).toBe('available');
-    await accountMenu();await page.getByRole('menuitemradio',{name:'Не в сети'}).click();
+    await accountMenu();await page.getByRole('menuitem',{name:/^Статус:/}).click();await page.getByRole('menuitemradio',{name:'Не в сети'}).click();
     await expect.poll(async()=>(await(await page.request.get('/api/v1/availability')).json()).data.status).toBe('offline');
 });
