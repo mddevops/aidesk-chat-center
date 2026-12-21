@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Gender;
 use App\Enums\Role;
 use App\Models\Department;
 use App\Models\Organization;
@@ -27,7 +28,7 @@ class OrganizationController extends Controller
             'showrooms' => Showroom::orderBy('name')->get(['id', 'name']),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'sites' => Site::orderBy('name')->get(['id', 'name', 'origin', 'showroom_id']),
-            'members' => $manager ? User::where('organization_id', $id)->orderBy('name')->get(['id', 'name', 'email', 'role', 'is_active', 'department_id']) : [],
+            'members' => $manager ? User::where('organization_id', $id)->orderBy('name')->get(['id', 'name', 'email', 'role', 'is_active', 'department_id', 'avatar_seed', 'avatar_path'])->map(fn (User $member) => [...$member->only('id', 'name', 'email', 'role', 'is_active', 'department_id'), 'role' => $member->role->value, 'avatar_url' => $member->avatarUrl()])->all() : [],
             'roles' => collect(Role::cases())->filter(fn ($role) => $role !== Role::Owner && ($role !== Role::Admin || $request->user()->role === Role::Owner))
                 ->map(fn ($role) => ['value' => $role->value, 'label' => $role->label()])->values(),
         ]);
@@ -120,13 +121,17 @@ class OrganizationController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'], 'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'confirmed', Password::min(12)->letters()->numbers()],
+            'gender' => ['required', Rule::enum(Gender::class)],
             ...$this->memberRules($request),
-        ]);
+        ], ['gender.required' => 'Укажите пол сотрудника.', 'gender.enum' => 'Выберите пол из списка.']);
         $member = new User;
         $member->fill(collect($data)->only(['name', 'email', 'password'])->all());
         $member->organization_id = app(TenantContext::class)->id();
         $member->role = Role::from($data['role']);
         $member->department_id = $data['department_id'] ?? null;
+        $member->gender = Gender::from($data['gender']);
+        // A random template photo of the chosen gender; the employee can replace it in the profile.
+        $member->avatar_seed = User::randomPresetSeed($member->gender);
         $member->save();
 
         return back()->with('success', 'Сотрудник добавлен.');

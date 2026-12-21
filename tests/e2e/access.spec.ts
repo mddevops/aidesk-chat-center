@@ -34,6 +34,8 @@ test('owner manages real directories and grants an operator restricted access', 
     await dialog.getByLabel('Имя сотрудника', {exact: true}).fill(`Оператор ${suffix}`);
     await dialog.getByLabel('Почта сотрудника', {exact: true}).fill(`operator-${suffix}@example.test`);
     await dialog.getByLabel('Пароль сотрудника', {exact: true}).fill('OperatorPassword123');
+    await dialog.getByRole('combobox', {name: 'Пол сотрудника', exact: true}).click();
+    await page.getByRole('option', {name: 'Женский', exact: true}).click();
     await dialog.getByRole('combobox', {name: 'Отдел сотрудника', exact: true}).click();
     await page.getByRole('option', {name: `Продажи ${suffix}`, exact: true}).click();
     await dialog.getByRole('button', {name: 'Добавить сотрудника', exact: true}).click();

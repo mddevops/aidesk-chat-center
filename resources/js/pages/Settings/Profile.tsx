@@ -42,11 +42,12 @@ export default function Profile() {
 Profile.layout = settingsLayout('Мой профиль');
 
 function ProfileForm() {
-    const { auth, presets } = usePage<SharedProps & { presets: { id: string; url: string }[] }>().props;
+    const { auth, presets, gender } = usePage<SharedProps & { gender: 'male' | 'female' | null; presets: { id: string; gender: 'male' | 'female'; url: string }[] }>().props;
     const user = auth.user!;
     const form = useForm({ name: user.name });
     const picker = useRef<HTMLInputElement>(null);
     const [busy, setBusy] = useState(false);
+    const [pool, setPool] = useState<'male' | 'female'>(gender ?? 'female');
     const [photoError, setPhotoError] = useState('');
     const send = (action: () => void) => { setBusy(true); setPhotoError(''); action(); };
     const options = { preserveScroll: true, onFinish: () => setBusy(false), onError: (errors: Record<string, string>) => setPhotoError(Object.values(errors)[0] ?? 'Не удалось сохранить фото.') };
@@ -75,9 +76,13 @@ function ProfileForm() {
                 {photoError && <p role="alert" className="text-destructive mt-3 text-sm">{photoError}</p>}
                 {presets.length > 0 && (
                     <fieldset className="mt-6">
-                        <legend className="mb-2 text-sm font-medium">Или выберите из галереи</legend>
+                        <legend className="mb-2 text-sm font-medium">Или выберите из шаблонов</legend>
+                        <div className="mb-3 flex gap-2" role="group" aria-label="Пол на фото">
+                            <Button type="button" size="sm" variant={pool === 'female' ? 'default' : 'outline'} aria-pressed={pool === 'female'} onClick={() => setPool('female')}>Женские</Button>
+                            <Button type="button" size="sm" variant={pool === 'male' ? 'default' : 'outline'} aria-pressed={pool === 'male'} onClick={() => setPool('male')}>Мужские</Button>
+                        </div>
                         <div className="flex flex-wrap gap-2">
-                            {presets.map((preset) => (
+                            {presets.filter((preset) => preset.gender === pool).map((preset) => (
                                 <Button key={preset.id} type="button" variant="ghost" size="icon" disabled={busy} aria-label={`Фото из галереи ${preset.id}`} aria-pressed={user.avatar_url === preset.url} onClick={() => send(() => router.patch('/settings/profile/avatar', { preset: preset.id }, options))} className={cn('size-auto rounded-full p-0.5', user.avatar_url === preset.url && 'ring-primary ring-2')}>
                                     <UserAvatar user={{ id: user.id, name: user.name, avatar_url: preset.url }} size="md" />
                                 </Button>

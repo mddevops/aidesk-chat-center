@@ -13,7 +13,7 @@ class ProfileController extends Controller
 {
     public function show(Request $request)
     {
-        return Inertia::render('Settings/Profile', ['role_label' => $request->user()->role->label(), 'presets' => collect(User::presetAvatars())->map(fn (string $id) => ['id' => $id, 'url' => '/'.User::PRESET_DIRECTORY.'/'.$id.'.jpg'])->all()]);
+        return Inertia::render('Settings/Profile', ['role_label' => $request->user()->role->label(), 'gender' => $request->user()->gender?->value, 'presets' => collect(User::presetAvatars())->map(fn (string $id) => ['id' => $id, 'gender' => str_starts_with($id, 'male') ? 'male' : 'female', 'url' => User::presetUrl($id)])->all()]);
     }
 
     /** Own name only (photo has its own endpoints): e-mail is the login and is changed by the account owner in the staff directory. */

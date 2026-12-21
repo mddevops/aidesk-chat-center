@@ -120,9 +120,10 @@ it('denies operator administration and hides the employee directory', function (
 it('creates scoped employees with hashed passwords and prevents role escalation', function () {
     [$a, $owner] = accessOrganization();
     $this->actingAs($owner)->post('/settings/members', [
-        'name' => 'Оператор', 'email' => 'operator@example.test', 'password' => 'NewPassword123', 'password_confirmation' => 'NewPassword123', 'role' => 'operator',
+        'name' => 'Оператор', 'email' => 'operator@example.test', 'password' => 'NewPassword123', 'password_confirmation' => 'NewPassword123', 'role' => 'operator', 'gender' => 'female',
     ])->assertSessionHasNoErrors();
     $operator = User::where('email', 'operator@example.test')->firstOrFail();
+    expect($operator->gender->value)->toBe('female')->and($operator->avatar_seed)->toStartWith('photo:female_')->and($operator->avatarUrl())->toStartWith('/images/avatars/operators/female/female_');
     expect($operator->organization_id)->toBe($a->id);
     expect(Hash::check('NewPassword123', $operator->password))->toBeTrue();
     expect($operator->toArray())->not->toHaveKeys(['password', 'remember_token']);
@@ -172,4 +173,17 @@ it('persists organization settings and revokes an employees access on the next r
     $this->patch('/settings/members/'.$employee->id, ['role' => 'operator', 'is_active' => false])->assertSessionHasNoErrors();
     expect($employee->fresh()->is_active)->toBeFalse();
     $this->actingAs($employee->fresh())->get('/settings/organization')->assertForbidden();
+});
+
+it('requires a valid gender for a new employee and gives each one a template photo of that gender', function () {
+    [, $owner] = accessOrganization();
+    $payload = ['name' => 'Мария', 'email' => 'maria@example.test', 'password' => 'NewPassword123', 'password_confirmation' => 'NewPassword123', 'role' => 'operator'];
+    $this->actingAs($owner)->post('/settings/members', $payload)->assertSessionHasErrors('gender');
+    $this->post('/settings/members', [...$payload, 'gender' => 'other'])->assertSessionHasErrors('gender');
+    expect(User::where('email', 'maria@example.test')->exists())->toBeFalse();
+
+    $this->post('/settings/members', [...$payload, 'gender' => 'male'])->assertSessionHasNoErrors();
+    $man = User::where('email', 'maria@example.test')->firstOrFail();
+    expect($man->avatar_seed)->toStartWith('photo:male_')->and(is_file(public_path($man->avatarUrl())))->toBeTrue();
+    $this->get('/settings/organization')->assertInertia(fn (Assert $page) => $page->where('members', fn ($members) => collect($members)->contains(fn ($m) => $m['id'] === $man->id && str_starts_with((string) $m['avatar_url'], '/images/avatars/operators/male/'))));
 });

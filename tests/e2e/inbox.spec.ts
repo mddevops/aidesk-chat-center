@@ -46,7 +46,7 @@ test('operator Inbox handles realtime messages, safe retries, notes, files, quic
     const department=own.departments.find((entry:{name:string})=>entry.name===`Inbox отдел ${suffix}`);
     const operatorName=`Оператор Inbox ${suffix}`;
     const operatorEmail=`inbox-${suffix}@example.test`;
-    expect((await page.request.post('/settings/members',{headers:h,data:{name:operatorName,email:operatorEmail,password:'InboxOperator123',password_confirmation:'InboxOperator123',role:'operator',department_id:department.id},maxRedirects:0})).status()).toBe(302);
+    expect((await page.request.post('/settings/members',{headers:h,data:{name:operatorName,email:operatorEmail,password:'InboxOperator123',password_confirmation:'InboxOperator123',role:'operator',gender:'male',department_id:department.id},maxRedirects:0})).status()).toBe(302);
     const visitor=await playwright.request.newContext({baseURL:appUrl,extraHTTPHeaders:{Origin:origin,Accept:'application/json'}});
     const base=`/widget/v1/channels/${channel.public_id}`;
     const start=await visitor.post(`${base}/sessions`,{data:{landing_url:'https://dealer.example/cars/kia-rio?utm_source=yandex&token=private',referrer:'https://yandex.ru/search/?text=kia'}});expect(start.status()).toBe(201);

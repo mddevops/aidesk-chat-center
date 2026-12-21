@@ -3,7 +3,6 @@ import { Building2, Check, Copy, Globe2, KeyRound, Layers, MapPin, Pencil, Plus,
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { EmptyState, initials, PageHeader, Section, Toast } from '@/components/settings/kit';
 import { Field, FormErrors, SelectField } from '@/components/Field';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -13,13 +12,14 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { UserAvatar } from '@/components/UserAvatar';
 import { settingsLayout } from '@/layouts/settings-layout';
 import type { SharedProps } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 type Entry = { id: number; name: string };
 type Site = Entry & { origin: string; showroom_id: number };
-type Member = Entry & { email: string; role: string; is_active: boolean; department_id: number | null };
+type Member = Entry & { email: string; role: string; is_active: boolean; department_id: number | null; avatar_url: string | null };
 type Props = SharedProps & { organization: Entry & { timezone: string }; showrooms: Entry[]; departments: Entry[]; sites: Site[]; members: Member[]; roles: { value: string; label: string }[] };
 type Dialogs = { kind: 'showroom' | 'department'; entry: Entry | null } | { kind: 'site'; entry: Site | null } | { kind: 'member-new' } | { kind: 'member-edit'; entry: Member } | null;
 
@@ -286,7 +286,7 @@ function TeamSection({ members, departments, roles, selfId, onAdd, onEdit }: { m
                                 <TableRow key={member.id} className={cn(!member.is_active && 'opacity-60')}>
                                     <TableCell className="whitespace-normal">
                                         <div className="flex items-center gap-3">
-                                            <Avatar className="size-9"><AvatarFallback className="text-xs">{initials(member.name)}</AvatarFallback></Avatar>
+                                            <UserAvatar user={member} size="md" />
                                             <div className="min-w-0">
                                                 <p className="font-medium break-words">{member.name}{member.id === selfId && <span className="text-muted-foreground ml-2 text-xs font-normal">это вы</span>}</p>
                                                 <p className="text-muted-foreground text-xs break-all">{member.email}</p>
@@ -318,7 +318,7 @@ function RoleSelect({ value, roles, onChange }: { value: string; roles: Props['r
 }
 
 function MemberCreateDialog({ roles, departments, onClose }: { roles: Props['roles']; departments: Entry[]; onClose: () => void }) {
-    const form = useForm({ name: '', email: '', password: '', password_confirmation: '', role: roles.find((r) => r.value === 'operator')?.value ?? roles[0]?.value ?? 'operator', department_id: '' });
+    const form = useForm({ name: '', email: '', password: '', password_confirmation: '', role: roles.find((r) => r.value === 'operator')?.value ?? roles[0]?.value ?? 'operator', department_id: '', gender: '' });
     const [visible, setVisible] = useState(false), [copied, setCopied] = useState(false);
     const setPassword = (value: string) => form.setData((data) => ({ ...data, password: value, password_confirmation: value }));
     const submit = (event: React.FormEvent) => {
@@ -336,6 +336,12 @@ function MemberCreateDialog({ roles, departments, onClose }: { roles: Props['rol
                         <Field label="Почта сотрудника" type="email" required value={form.data.email} onChange={(event) => form.setData('email', event.target.value)} />
                     </div>
                     <div className="grid items-start gap-4 sm:grid-cols-2">
+                        <div>
+                            <SelectField label="Пол сотрудника" value={form.data.gender} onValueChange={(value) => form.setData('gender', value)} options={[{ value: '', label: 'Выберите пол' }, { value: 'female', label: 'Женский' }, { value: 'male', label: 'Мужской' }]} />
+                            <p className="text-muted-foreground mt-1.5 text-xs leading-5">По полу подберётся случайное фото. Сотрудник сам сменит его в профиле.</p>
+                        </div>
+                    </div>
+                    <div className="grid items-start gap-4 sm:grid-cols-2">
                         <RoleSelect value={form.data.role} roles={roles} onChange={(value) => form.setData('role', value)} />
                         <SelectField label="Отдел сотрудника" value={String(form.data.department_id)} onValueChange={(value) => form.setData('department_id', value)} options={[{ value: '', label: 'Без отдела' }, ...departments.map((department) => ({ value: String(department.id), label: department.name }))]} />
                     </div>
@@ -351,7 +357,7 @@ function MemberCreateDialog({ roles, departments, onClose }: { roles: Props['rol
                         </div>
                         <p className="text-muted-foreground text-xs leading-5">Не менее 12 символов, буквы и цифры. После сохранения пароль не показывается — передайте его сотруднику по защищённому каналу.</p>
                     </div>
-                    <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Отмена</Button><Button type="submit" disabled={form.processing}>Добавить сотрудника</Button></DialogFooter>
+                    <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Отмена</Button><Button type="submit" disabled={form.processing || !form.data.gender}>Добавить сотрудника</Button></DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>

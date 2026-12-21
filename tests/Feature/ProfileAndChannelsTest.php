@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\Gender;
 use App\Enums\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -67,9 +68,10 @@ it('selects a preset photo only from the shipped gallery', function () {
 
     $this->actingAs($owner)->patch('/settings/profile/avatar', ['preset' => '../../.env'])->assertSessionHasErrors('preset');
     $this->actingAs($owner)->patch('/settings/profile/avatar', ['preset' => 'no-such-photo'])->assertSessionHasErrors('preset');
+    expect(User::presetAvatars(Gender::Female))->toHaveCount(30)->and(User::presetAvatars(Gender::Male))->toHaveCount(30);
     if ($presets !== []) {
         $this->actingAs($owner)->patch('/settings/profile/avatar', ['preset' => $presets[0]])->assertSessionHasNoErrors();
-        expect($owner->fresh()->avatarUrl())->toBe('/images/avatars/people/'.$presets[0].'.jpg');
+        expect($owner->fresh()->avatarUrl())->toBe(User::presetUrl($presets[0]))->and($owner->fresh()->avatarUrl())->toStartWith('/images/avatars/operators/');
     }
     $this->actingAs($owner)->patch('/settings/profile/avatar', ['preset' => null])->assertSessionHasNoErrors();
     expect($owner->fresh()->avatarUrl())->toBeNull();
