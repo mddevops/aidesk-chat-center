@@ -602,3 +602,37 @@ it('pins personally, invites a colleague with access, lets them leave and blackl
     $this->postJson($base.'/messages', ['body' => 'Ещё', 'client_message_id' => (string) Str::uuid()], $headers)->assertForbidden();
     expect(VisitorSession::withoutGlobalScopes()->firstOrFail()->blocked_at)->not->toBeNull();
 });
+
+it('rate limits visitor traffic per browser session and per address so scripts cannot flood the chat', function () {
+    config(['chat.limits' => array_merge(config('chat.limits'), [
+        'sessions_per_minute' => 3, 'messages_per_minute' => 2, 'messages_per_ip_minute' => 3,
+        'reads_per_minute' => 3, 'receipts_per_minute' => 2,
+    ])]);
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site);
+    $origin = ['Origin' => $site->origin];
+    $open = fn () => ['Authorization' => 'Bearer '.$this->postJson($base.'/sessions', [], $origin)->assertCreated()->json('data.credential')] + $origin;
+    $send = fn (array $headers) => $this->postJson($base.'/messages', ['body' => 'Привет', 'client_message_id' => (string) Str::uuid()], $headers);
+
+    // One browser: two messages a minute, the third is refused with a retry hint.
+    $first = $open();
+    $send($first)->assertCreated();
+    $send($first)->assertCreated();
+    $send($first)->assertStatus(429)->assertHeader('Retry-After');
+    // The address-wide ceiling also stops a script that rotates sessions (three sessions a minute, the fourth is refused).
+    $second = $open();
+    $send($second)->assertCreated();
+    $open();
+    $this->postJson($base.'/sessions', [], $origin)->assertStatus(429)->assertHeader('Retry-After');
+    $send($second)->assertStatus(429);
+
+    // Reads and receipts are capped as well, so polling cannot be used to hammer the database.
+    foreach (range(1, 3) as $ignored) {
+        $this->getJson($base.'/messages', $first)->assertOk();
+    }
+    $this->getJson($base.'/messages', $first)->assertStatus(429)->assertHeader('Retry-After');
+    foreach (range(1, 2) as $ignored) {
+        $this->postJson($base.'/read', ['sequence' => 1], $first)->assertStatus(422);
+    }
+    $this->postJson($base.'/read', ['sequence' => 1], $first)->assertStatus(429);
+});
