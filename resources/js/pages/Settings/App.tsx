@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { Keyboard, Settings2, Volume2, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { SelectField } from '@/components/Field';
@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { settingsLayout } from '@/layouts/settings-layout';
 import { comboFromEvent, DEFAULT_HOTKEYS, HOTKEY_ACTIONS, hasModifier, prettyCombo, type HotkeyAction } from '@/lib/hotkeys';
 import { DEFAULT_PREFERENCES, updatePreferences, usePreferences, type Preferences } from '@/lib/preferences';
+import type { SharedProps } from '@/lib/types';
 import { CHAT_WALLPAPERS, wallpaperBaseStyle, wallpaperPatternStyle } from '@/lib/chat-wallpapers';
 import { playSound, SOUND_OPTIONS, type SoundId } from '@/lib/sounds';
 import { cn } from '@/lib/utils';
@@ -22,6 +23,7 @@ const SOUND_EVENTS: { key: 'newConversation' | 'message' | 'visitor'; label: str
 ];
 
 export default function AppSettings() {
+    const permissions = usePage<SharedProps>().props.auth.permissions;
     const preferences = usePreferences();
     const [tab, setTab] = useState(() => (['general', 'sounds', 'hotkeys'].includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'general'));
     const go = (value: string) => { setTab(value); window.history.replaceState(null, '', `#${value}`); };
@@ -30,7 +32,7 @@ export default function AppSettings() {
             <Head title="Настройки приложения" />
             <ScrollArea className="min-h-0 flex-1">
                 <div className="mx-auto w-full max-w-3xl space-y-6 p-5 sm:p-8">
-                    <PageHeader icon={Settings2} eyebrow="Мои" title="Настройки приложения" description="Личные настройки хранятся в этом браузере и не влияют на коллег. На другом компьютере их нужно задать заново." />
+                    <PageHeader icon={Settings2} eyebrow={permissions.includes('directory.manage') || permissions.includes('chat.manage') ? 'Мои' : 'Управление'} title="Настройки приложения" description="Личные настройки хранятся в этом браузере и не влияют на коллег. На другом компьютере их нужно задать заново." />
                     <Tabs value={tab} onValueChange={go} className="gap-6">
                         <TabsList className="h-10">
                             <TabsTrigger value="general" className="px-4"><Settings2 />Общие</TabsTrigger>

@@ -14,7 +14,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
         items: [
             { title: 'Каналы связи', href: '/settings/channels', icon: Globe2, permission: 'directory.manage' },
             { title: 'Сотрудники', href: '/settings/organization#team', icon: Users, permission: 'team.manage' },
-            { title: 'Организация', href: '/settings/organization', icon: Building2 },
+            { title: 'Организация', href: '/settings/organization', icon: Building2, permission: 'directory.manage' },
             { title: 'Маршрутизация чатов', href: '/settings/routing', icon: Shuffle, permission: 'chat.manage' },
         ],
     },
@@ -49,6 +49,7 @@ function SettingsNav() {
     const hash = useHash();
     const permissions = page.props.auth.permissions;
     const groups = GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => !item.permission || permissions.includes(item.permission)) })).filter((group) => group.items.length > 0);
+    const personalOnly = groups.length === 1 && groups[0].label === 'Мои';
     const active = (item: Item) => {
         const [target, targetHash] = item.href.split('#');
         if (path !== target) return false;
@@ -59,10 +60,10 @@ function SettingsNav() {
     return (
         <nav aria-label="Разделы управления" className="shrink-0 border-b md:w-60 md:border-r md:border-b-0">
             <ScrollArea className="md:h-full" orientation="horizontal" hideScrollbar>
-                <div className="flex w-max gap-1 p-2 md:block md:w-auto md:space-y-5 md:p-4">
+                <div className={cn('flex gap-1 p-2 md:block md:w-auto md:space-y-5 md:p-4', personalOnly ? 'w-full flex-wrap' : 'w-max')}>
                     {groups.map((group) => (
                         <div key={group.label} className="flex gap-1 md:block">
-                            <p className="text-muted-foreground hidden px-2 pb-1.5 text-xs font-medium tracking-wide uppercase md:block">{group.label}</p>
+                            {!personalOnly && <p className="text-muted-foreground hidden px-2 pb-1.5 text-xs font-medium tracking-wide uppercase md:block">{group.label}</p>}
                             <ul className="flex gap-1 md:block md:space-y-0.5">
                                 {group.items.map((item) => (
                                     <li key={item.href}>
@@ -74,7 +75,7 @@ function SettingsNav() {
                             </ul>
                         </div>
                     ))}
-                    <Button type="button" variant="ghost" onClick={() => router.post('/logout')} className="text-muted-foreground hover:text-foreground hidden w-full justify-start gap-2.5 px-2.5 md:flex">
+                    <Button type="button" variant="ghost" onClick={() => router.post('/logout')} className={cn('text-muted-foreground hover:text-foreground justify-start gap-2.5 px-2.5', personalOnly ? 'md:w-full' : 'w-full')}>
                         <LogOut className="size-4 shrink-0" />Выйти из учётной записи
                     </Button>
                 </div>
@@ -83,19 +84,23 @@ function SettingsNav() {
     );
 }
 
+function SettingsFrame({ title, options, page }: { title: string; options: { bare?: boolean; crumbs?: { title: string; href: string }[] }; page: ReactNode }) {
+    const crumbs = [{ title: 'Управление', href: settingsHome(usePage<SharedProps>().props.auth.permissions) }, ...(options.crumbs ?? []), { title, href: '#' }];
+    return (
+        <AppLayout breadcrumbs={crumbs}>
+            {options.bare ? page : (
+                <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+                    <SettingsNav />
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col">{page}</div>
+                </div>
+            )}
+        </AppLayout>
+    );
+}
+
 /** «Управление»: second-level menu on the left (a scrolling strip on phones) and the section on the right. */
 export function settingsLayout(title: string, options: { bare?: boolean; crumbs?: { title: string; href: string }[] } = {}) {
     return function Layout(page: ReactNode) {
-        const crumbs = [{ title: 'Управление', href: '/settings/profile' }, ...(options.crumbs ?? []), { title, href: '#' }];
-        return (
-            <AppLayout breadcrumbs={crumbs}>
-                {options.bare ? page : (
-                    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-                        <SettingsNav />
-                        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{page}</div>
-                    </div>
-                )}
-            </AppLayout>
-        );
+        return <SettingsFrame title={title} options={options} page={page} />;
     };
 }

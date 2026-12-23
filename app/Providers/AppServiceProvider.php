@@ -25,7 +25,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::policy(Conversation::class, ConversationPolicy::class);
-        foreach (['chat.view', 'chat.reply', 'chat.manage'] as $permission) {
+        foreach (['chat.view', 'chat.reply', 'chat.manage', 'visitors.view'] as $permission) {
             Gate::define($permission, fn ($user) => $user->hasPermission($permission));
         }
         RateLimiter::for('login', function ($request) {

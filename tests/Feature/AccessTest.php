@@ -130,7 +130,13 @@ it('rejects cross-tenant relationships and origins containing paths or credentia
 
 it('denies operator administration and hides the employee directory', function () {
     [, $operator] = accessOrganization(role: Role::Operator);
-    $this->actingAs($operator)->get('/settings/organization')->assertInertia(fn (Assert $page) => $page->has('members', 0));
+    $this->actingAs($operator)->get('/settings/organization')->assertForbidden();
+    $this->get('/visitors')->assertForbidden();
+    $this->get('/settings/app')->assertOk();
+    $this->get('/settings/profile')->assertOk();
+    $this->post('/logout')->assertRedirect('/login');
+    $this->post('/login', ['email' => $operator->email, 'password' => 'SecurePassword123'])->assertRedirect('/inbox');
+    $this->actingAs($operator);
     $this->post('/settings/showrooms', ['name' => 'Запрещено'])->assertForbidden();
     $this->patch('/settings/organization', ['name' => 'Взлом', 'timezone' => 'UTC'])->assertForbidden();
     $this->post('/settings/members', [])->assertForbidden();

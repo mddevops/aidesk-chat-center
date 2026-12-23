@@ -18,14 +18,14 @@ class VisitorsController extends Controller
 
     public function page()
     {
-        Gate::authorize('chat.view');
+        Gate::authorize('visitors.view');
 
         return Inertia::render('Visitors/Index', ['channels' => Channel::where('kind', 'website')->orderBy('name')->get(['id', 'name'])]);
     }
 
     public function index(Request $request)
     {
-        Gate::authorize('chat.view');
+        Gate::authorize('visitors.view');
         $data = $request->validate([
             'scope' => ['sometimes', Rule::in(['online', 'recent'])], 'q' => ['sometimes', 'nullable', 'string', 'max:100'],
             'channel_ids' => ['sometimes', 'array', 'max:50'], 'channel_ids.*' => ['integer'],

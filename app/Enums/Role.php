@@ -24,8 +24,8 @@ enum Role: string
     {
         return match ($this) {
             self::SuperAdmin => ['platform.manage'],
-            self::Owner, self::Admin => ['organization.manage', 'team.manage', 'directory.manage', 'chat.manage', 'chat.view', 'chat.reply', 'reports.view'],
-            self::Supervisor => ['chat.manage', 'chat.view', 'chat.reply', 'reports.view'],
+            self::Owner, self::Admin => ['organization.manage', 'team.manage', 'directory.manage', 'chat.manage', 'chat.view', 'chat.reply', 'reports.view', 'visitors.view'],
+            self::Supervisor => ['chat.manage', 'chat.view', 'chat.reply', 'reports.view', 'visitors.view'],
             self::Operator => ['chat.view', 'chat.reply'],
             self::Analyst => ['reports.view'],
         };

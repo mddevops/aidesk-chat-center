@@ -33,16 +33,16 @@ function NavUserMenu({ operator, option }: { operator: boolean; option?: Availab
             <SidebarMenuItem>
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground" aria-label="Меню аккаунта">
-                            <span className="relative shrink-0">
+                        <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:overflow-visible" aria-label="Меню аккаунта">
+                            <span className="relative flex size-8 shrink-0 items-center justify-center">
                                 <UserAvatar user={user} size="sm" />
-                                {operator && option && <span className="bg-sidebar ring-sidebar absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full ring-2"><AvailabilityIcon option={option} className="size-2.5" /></span>}
+                                {operator && option && <span className="bg-sidebar ring-sidebar absolute right-0 bottom-0 grid size-3.5 place-items-center rounded-full ring-2"><AvailabilityIcon option={option} className="size-2.5" /></span>}
                             </span>
-                            <span className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                            <span className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
                                 <span className="truncate font-medium">{user.name}</span>
                                 <span className="text-muted-foreground truncate text-xs">{operator && option ? option.label : user.email}</span>
                             </span>
-                            <ChevronsUpDown className="ml-auto size-4" />
+                            <ChevronsUpDown className="ml-auto size-4 group-data-[collapsible=icon]:hidden" />
                         </SidebarMenuButton>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent className="w-64 rounded-lg" side={isMobile ? 'bottom' : state === 'collapsed' ? 'right' : 'top'} align="start" sideOffset={8} collisionPadding={12}>

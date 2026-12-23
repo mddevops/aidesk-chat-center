@@ -23,7 +23,7 @@ export default function Profile() {
             <Head title="Мой профиль" />
             <ScrollArea className="min-h-0 flex-1">
                 <div className="mx-auto w-full max-w-3xl space-y-6 p-5 sm:p-8">
-                    <PageHeader icon={UserRound} eyebrow="Мои" title="Мой профиль" description="Имя и фото видят коллеги. Почта — ваш логин для входа." />
+                    <PageHeader icon={UserRound} eyebrow={auth.permissions.includes('directory.manage') || auth.permissions.includes('chat.manage') ? 'Мои' : 'Управление'} title="Мой профиль" description="Имя и фото видят коллеги. Почта — ваш логин для входа." />
                     <ProfileForm key={user.name} />
                     <Section title="Вход в систему" description="Адрес почты используется как логин. Изменить его может владелец аккаунта в списке сотрудников.">
                         <dl className="grid gap-3 text-sm sm:grid-cols-2">

@@ -69,7 +69,7 @@ it('rejects wrong origins, disabled tracking and malformed keys', function () {
     $this->postJson($offBase.'/visits', ['key' => KEY, 'url' => 'https://dealer.example/'], ['Origin' => 'https://dealer.example'])->assertForbidden()->assertJsonPath('error.code', 'tracking_disabled');
 });
 
-it('isolates tenants, filters segments and hides IP from plain operators', function () {
+it('isolates tenants, filters segments and denies visitors to operators', function () {
     Queue::fake();
     [$org, $owner, , $base] = trackedChannel();
     $this->withHeaders(['Origin' => 'https://dealer.example', 'Accept' => 'application/json']);
@@ -82,7 +82,8 @@ it('isolates tenants, filters segments and hides IP from plain operators', funct
     $this->getJson('/api/v1/visitors?segments[]=bogus')->assertUnprocessable();
 
     $operator = User::factory()->create(['organization_id' => $org->id, 'role' => Role::Operator]);
-    $this->actingAs($operator)->getJson('/api/v1/visitors')->assertOk()->assertJsonPath('data.0.ip', null);
+    $this->actingAs($operator)->getJson('/api/v1/visitors')->assertForbidden();
+    $this->get('/visitors')->assertForbidden();
     $analyst = User::factory()->create(['organization_id' => $org->id, 'role' => Role::Analyst]);
     $this->actingAs($analyst)->getJson('/api/v1/visitors')->assertForbidden();
     $foreign = User::factory()->create(['organization_id' => Organization::create(['name' => 'Чужая'])->id, 'role' => Role::Owner]);

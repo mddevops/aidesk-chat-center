@@ -9,7 +9,7 @@ async function login(page:Page,email:string,password:string) {
     await page.getByLabel('Электронная почта').fill(email);
     await page.getByLabel('Пароль',{exact:true}).fill(password);
     await page.getByRole('button',{name:'Войти',exact:true}).click();
-    await expect(page.getByRole('heading',{level:1})).toHaveText('Организация и команда');
+    await expect(page.getByRole('button',{name:'Войти',exact:true})).toHaveCount(0);
 }
 async function props(page:Page) {await page.reload();return JSON.parse((await page.locator('#app').getAttribute('data-page'))!).props;}
 

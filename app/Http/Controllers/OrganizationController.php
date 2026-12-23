@@ -20,6 +20,7 @@ class OrganizationController extends Controller
 {
     public function index(Request $request)
     {
+        abort_unless($request->user()->hasPermission('directory.manage'), 403);
         $id = app(TenantContext::class)->id();
         $manager = $request->user()->hasPermission('team.manage');
 

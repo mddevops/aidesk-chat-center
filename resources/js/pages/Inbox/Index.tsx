@@ -52,6 +52,9 @@ export default function InboxPage() {
     const [counts, setCounts] = useState({incoming: 0, mine: 0});
     const [panelCollapsed, setPanelCollapsed] = useState(() => {try {return localStorage.getItem(PANEL_KEY) === '1';} catch {return false;}});
     const canManage = auth.permissions.includes('chat.manage');
+    const listReady = useRef(false);
+    const filterKey = `${view}\0${query}\0${status}\0${channel}\0${selectedDepartment}`;
+    const filterKeyRef = useRef(filterKey);
     useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;clearTimeout(refreshTimer.current);};},[]);
     useEffect(()=>{const timer=window.setTimeout(()=>setQuery(search.trim()),250);return()=>clearTimeout(timer);},[search]);
     const choose = useCallback((id:number|null)=>{if(id!==selectedRef.current)setDetail(null);selectedRef.current=id;setSelected(id);setCardOpen(false);const url=new URL(window.location.href);if(id)url.searchParams.set('conversation',String(id));else url.searchParams.delete('conversation');window.history.replaceState(window.history.state,'',url);},[]);
@@ -64,8 +67,10 @@ export default function InboxPage() {
     function params(next?:string) { const p=new URLSearchParams({view});if(query)p.set('q',query);if(status)p.set('status',status);if(channel)p.set('channel_id',channel);if(selectedDepartment)p.set('department_id',selectedDepartment);if(next)p.set('cursor',next);return p.toString(); }
     useEffect(()=>{
         const epoch=++listEpoch.current;
-        const controller=new AbortController();setError('');setLoading(true);
-        void api<ListPage>(`/api/v1/conversations?${params()}`,{signal:controller.signal}).then(result=>{if(mounted.current&&epoch===listEpoch.current){setRows(result.data);setCursor(result.meta.next_cursor);}}).catch(error=>{if(error.name!=='AbortError'&&mounted.current){setError(error.message);if(error instanceof ApiError&&error.status===401)window.location.assign('/login');}}).finally(()=>{if(mounted.current&&epoch===listEpoch.current)setLoading(false);});
+        const controller=new AbortController();setError('');
+        const filtersChanged=filterKeyRef.current!==filterKey;filterKeyRef.current=filterKey;
+        if(!listReady.current||filtersChanged)setLoading(true);
+        void api<ListPage>(`/api/v1/conversations?${params()}`,{signal:controller.signal}).then(result=>{if(mounted.current&&epoch===listEpoch.current){setRows(result.data);setCursor(result.meta.next_cursor);}}).catch(error=>{if(error.name!=='AbortError'&&mounted.current){setError(error.message);if(error instanceof ApiError&&error.status===401)window.location.assign('/login');}}).finally(()=>{if(mounted.current&&epoch===listEpoch.current){listReady.current=true;setLoading(false);}});
         return()=>controller.abort();
     },[view,query,status,channel,selectedDepartment,listTick]);
     useEffect(()=>{void api<{data:{incoming:number;mine:number}}>('/api/v1/conversations/counts').then(result=>{if(mounted.current)setCounts(result.data);}).catch(()=>{});},[listTick,view]);

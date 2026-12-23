@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-async function login(page:Page,email:string,password:string){await page.goto('/login');await page.getByLabel('Электронная почта').fill(email);await page.getByLabel('Пароль',{exact:true}).fill(password);await page.getByRole('button',{name:'Войти',exact:true}).click();await expect(page.getByRole('heading',{level:1})).toHaveText('Организация и команда');}
+async function login(page:Page,email:string,password:string){await page.goto('/login');await page.getByLabel('Электронная почта').fill(email);await page.getByLabel('Пароль',{exact:true}).fill(password);await page.getByRole('button',{name:'Войти',exact:true}).click();await expect(page.getByRole('button',{name:'Войти',exact:true})).toHaveCount(0);}
 async function headers(page:Page){return {'Accept':'application/json','X-XSRF-TOKEN':decodeURIComponent((await page.context().cookies()).find(c=>c.name==='XSRF-TOKEN')!.value)};}
 test('manager configures routing and an available operator receives an assigned conversation',async({page,browser,playwright},info)=>{
     test.setTimeout(90000);page.setDefaultTimeout(15000);

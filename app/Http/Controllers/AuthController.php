@@ -38,8 +38,11 @@ class AuthController extends Controller
         if ($request->user()->isPlatformAdmin()) {
             return redirect('/platform');
         }
+        if ($request->user()->hasPermission('directory.manage')) {
+            return redirect()->intended('/settings/organization');
+        }
 
-        return redirect()->intended('/settings/organization');
+        return redirect()->intended($request->user()->hasPermission('chat.view') ? '/inbox' : '/settings/app');
     }
 
     public function destroy(Request $request)
