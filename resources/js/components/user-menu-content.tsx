@@ -1,8 +1,9 @@
 import { Link, router } from '@inertiajs/react';
 import { LogOut, Monitor, Moon, Settings2, Sun, UserRound } from 'lucide-react';
-import { AvailabilityItems, useAvailability } from '@/components/inbox/Availability';
+import { AvailabilityIcon, AvailabilityItems, useAvailability } from '@/components/inbox/Availability';
 import { UserAvatar } from '@/components/UserAvatar';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { updatePreferences, usePreferences, type Preferences } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 
@@ -14,10 +15,22 @@ const THEMES: { value: Preferences['theme']; label: string; icon: typeof Sun }[]
 
 function StatusSubmenu() {
     const { option } = useAvailability();
+    const isMobile = useIsMobile();
+    if (isMobile) {
+        return (
+            <>
+                <DropdownMenuLabel className="text-muted-foreground flex items-center gap-2 text-xs font-normal">
+                    <AvailabilityIcon option={option} />
+                    Статус
+                </DropdownMenuLabel>
+                <AvailabilityItems />
+            </>
+        );
+    }
     return (
         <DropdownMenuSub>
             <DropdownMenuSubTrigger className="gap-2" aria-label={`Статус: ${option.label}`}>
-                <span aria-hidden="true" className={cn('size-2.5 shrink-0 rounded-full', option.dot)} />
+                <AvailabilityIcon option={option} />
                 <span className="flex-1">Статус</span>
                 <span className="text-muted-foreground text-xs">{option.label}</span>
             </DropdownMenuSubTrigger>

@@ -1,13 +1,12 @@
 import { usePage } from '@inertiajs/react';
 import { ChevronsUpDown } from 'lucide-react';
-import { useAvailability } from '@/components/inbox/Availability';
+import { AvailabilityIcon, useAvailability, type AvailabilityOption } from '@/components/inbox/Availability';
 import { UserAvatar } from '@/components/UserAvatar';
 import { UserMenuContent } from '@/components/user-menu-content';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { SharedProps } from '@/lib/types';
-import { cn } from '@/lib/utils';
 
 /** The platform account has no company and no operator status, so it must not poll the availability API. */
 export function NavUser() {
@@ -21,7 +20,7 @@ function OperatorNavUser() {
     return <NavUserMenu operator={operator} option={option} />;
 }
 
-function NavUserMenu({ operator, option }: { operator: boolean; option?: { label: string; dot: string } }) {
+function NavUserMenu({ operator, option }: { operator: boolean; option?: AvailabilityOption }) {
     const { auth } = usePage<SharedProps>().props;
     const { state, setOpenMobile } = useSidebar();
     const isMobile = useIsMobile();
@@ -37,7 +36,7 @@ function NavUserMenu({ operator, option }: { operator: boolean; option?: { label
                         <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground" aria-label="Меню аккаунта">
                             <span className="relative shrink-0">
                                 <UserAvatar user={user} size="sm" />
-                                {operator && option && <span aria-hidden="true" className={cn('ring-sidebar absolute right-0 bottom-0 size-2.5 rounded-full ring-2', option.dot)} />}
+                                {operator && option && <span className="bg-sidebar ring-sidebar absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full ring-2"><AvailabilityIcon option={option} className="size-2.5" /></span>}
                             </span>
                             <span className="grid min-w-0 flex-1 text-left text-sm leading-tight">
                                 <span className="truncate font-medium">{user.name}</span>
