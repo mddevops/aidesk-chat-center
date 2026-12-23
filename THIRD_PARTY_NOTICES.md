@@ -28,3 +28,5 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 Дополнительно (Посетители): GeoIP — база «IP to City Lite» от DB-IP.com (CC BY 4.0, https://db-ip.com; ссылка на источник обязательна, файл не коммитится, `storage/app/geoip`); PHP-библиотеки `geoip2/geoip2` и `maxmind-db/reader` — Apache-2.0. Аватары посетителей — нативные Unicode-эмодзи на градиентном фоне (графика не поставляется, лицензионных ограничений нет). Буквенные метки источников (Я, G, T, M, VK, A) — собственные, логотипы брендов не используются. Компоненты `sheet`, `table`, `checkbox` — шаблоны shadcn/ui (MIT, лицензия выше), `@radix-ui/react-checkbox` — MIT.
 
 Дополнительно (19.12.2026): `@radix-ui/react-select` — MIT; компонент `select` в `resources/js/components/ui` — шаблон shadcn/ui (MIT, лицензия выше).
+
+Дополнительно (фон переписки): плитки Plotcaster (`background-pattern` doodles/clouds/leaves/liquid/topographic/bricks и `floral-pattern` ditsy/line) — бесплатные cut-файлы с https://www.plotcaster.com/; `glamorous.svg` и `skulls.svg` предоставлены владельцем проекта. В `public/wallpapers/` заливка перекрашена под тему, геометрия плитки сохранена.

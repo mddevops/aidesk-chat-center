@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { ArrowDown, ArrowLeft, Check, CheckCheck, Copy, FileText, LoaderCircle, PanelRight, PanelRightClose, PanelRightOpen, RotateCw, StickyNote, UserRoundPlus, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Check, CheckCheck, Copy, FileText, LoaderCircle, MoreVertical, PanelRight, PanelRightClose, PanelRightOpen, RotateCw, StickyNote, UserRoundPlus, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -17,6 +17,9 @@ import { Composer } from './Composer';
 import { ConversationActions } from './ConversationActions';
 import { canonicalPhone, dayKey, dayLabel, splitPhones } from './format';
 import { type Activity, type Attachment, type Conversation, type Entry, type Message, type MessagePage, type Operator, statuses, time } from './types';
+import { usePreferences } from '@/lib/preferences';
+import { chatWallpaper, wallpaperBaseStyle, wallpaperPatternStyle, type ChatWallpaper } from '@/lib/chat-wallpapers';
+import { WallpaperPicker } from './WallpaperPicker';
 
 type Pending = {client_message_id: string; body: string; kind: 'message' | 'note'; attachment_ids: number[]};
 export type Draft = {body: string; kind: 'message' | 'note'; files: Attachment[]; pending: Pending | null};
@@ -50,21 +53,21 @@ function PhoneLink({raw, saved, onSave}: {raw: string; saved: boolean; onSave?: 
     </DropdownMenu>;
 }
 
-function MessageBubble({message, startsGroup, contactName, contactPhone, seed, onSavePhone}: {message: Message; startsGroup: boolean; contactName: string; contactPhone: string | null; seed?: string; onSavePhone?: (raw: string) => void}) {
+function MessageBubble({message, startsGroup, contactPhone, wallpaper, onSavePhone}: {message: Message; startsGroup: boolean; contactPhone: string | null; wallpaper: ChatWallpaper; onSavePhone?: (raw: string) => void}) {
     const note = message.kind === 'note', operator = message.sender_type === 'operator';
-    const label = note ? 'Внутренняя заметка' : operator ? message.operator_name || 'Команда' : contactName;
-    return <article data-message-id={message.id} className={`flex gap-2 ${note ? 'justify-center' : operator ? 'justify-end' : 'justify-start'} ${startsGroup ? 'mt-3' : 'mt-1'}`}>
-        {!note && !operator && <div className="w-8 shrink-0">{startsGroup && <ContactAvatar name={contactName} seed={seed} size="sm"/>}</div>}
-        <div className={`max-w-[88%] rounded-2xl px-3.5 py-2 text-sm sm:max-w-[75%] ${note ? 'w-full max-w-full border border-amber-300/50 bg-amber-100/70 text-amber-950 sm:max-w-full dark:bg-amber-900/20 dark:text-amber-100' : operator ? 'bg-primary text-primary-foreground rounded-br-md' : 'bg-card rounded-bl-md border'}`}>
-            {(startsGroup || note) && <div className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75">{note && <StickyNote className="size-3"/>}<span>{label}</span></div>}
+    const tone = operator ? wallpaper.outgoing : wallpaper.incoming;
+    return <article data-message-id={message.id} className={`flex ${note ? 'justify-center' : operator ? 'justify-end' : 'justify-start'} ${startsGroup ? 'mt-2.5' : 'mt-1'}`}>
+        <div className={`max-w-[88%] rounded-[18px] px-3 py-1.5 text-[16px] leading-[1.35] shadow-[0_1px_1.5px_rgba(20,30,16,.08)] sm:max-w-[75%] ${note ? 'w-full max-w-full border border-amber-300/50 bg-amber-100/70 text-amber-950 sm:max-w-full dark:bg-amber-900/20 dark:text-amber-100' : operator ? 'rounded-br-[6px]' : 'rounded-bl-[6px]'}`} style={note ? undefined : {background: tone.background, color: tone.color}}>
+            {note && <div className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75"><StickyNote className="size-3"/><span>Внутренняя заметка</span></div>}
             <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.sender_type === 'visitor' && !note ? splitPhones(message.body).map((piece, index) => typeof piece === 'string' ? piece : <PhoneLink key={index} raw={piece.phone} saved={canonicalPhone(piece.phone) === contactPhone} onSave={onSavePhone}/>) : message.body}</p>
             {message.attachments.map(file => <a key={file.id} className="mt-2 flex max-w-full items-center gap-2 rounded-lg border border-current/20 p-2 underline-offset-2 hover:underline" href={`/api/v1/attachments/${file.id}`} download><FileText className="size-4 shrink-0"/><span className="min-w-0 break-all">{file.name}</span></a>)}
-            <div className="mt-1 flex justify-end gap-1 text-xs opacity-65"><time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString('ru')}>{time(message.created_at)}</time>{operator && (message.kind === 'message' && message.delivery_status !== 'stored' ? <CheckCheck className="size-3.5" aria-label={message.delivery_status === 'read' ? 'Прочитано посетителем' : 'Получено браузером посетителя'}/> : <Check className="size-3.5" aria-label="Сохранено на сервере"/>)}</div>
+            <div className="mt-0.5 flex items-center justify-end gap-1 text-[12px] leading-none opacity-60"><time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString('ru')}>{time(message.created_at)}</time>{operator && (message.kind === 'message' && message.delivery_status !== 'stored' ? <CheckCheck className="size-3.5" aria-label={message.delivery_status === 'read' ? 'Прочитано посетителем' : 'Получено браузером посетителя'}/> : <Check className="size-3.5" aria-label="Сохранено на сервере"/>)}</div>
         </div>
     </article>;
 }
 
 export function ConversationThread({id, refreshTick, drafts, operators, departments, cardCollapsed, onBack, onClient, onCard, onToggleCard, onChange, onChanged, onContact, onLeft, onConflict, onUnavailable}: {id:number; refreshTick:number; drafts:MutableRefObject<Map<number,Draft>>; operators:Operator[]; departments:Entry[]; cardCollapsed:boolean; onBack:()=>void; onCard:()=>void; onToggleCard:()=>void; onClient:(conversation:Conversation)=>void; onChange:()=>void; onChanged:(conversation:Conversation)=>void; onContact:(conversation:Conversation)=>void; onLeft:()=>void; onConflict:()=>void; onUnavailable:()=>void}) {
+    const wallpaper = chatWallpaper(usePreferences().chatWallpaper);
     const initial = drafts.current.get(id);
     const [conversation, setConversation] = useState<Conversation | null>(null);
     const [messages, setMessages] = useState<Message[]>([]);
@@ -80,6 +83,7 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
     const [olderBusy, setOlderBusy] = useState(false);
     const [visible, setVisible] = useState(!document.hidden);
     const [atBottom, setAtBottom] = useState(true);
+    const [wallpaperOpen, setWallpaperOpen] = useState(false);
     const list = useRef<HTMLDivElement>(null);
     const endSequence = useRef(0);
     const follow = useRef(true);
@@ -191,8 +195,9 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
         previous = item;
         return {item, newDay, startsGroup};
     });
-    return <section className="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Переписка">
-        <header className="bg-card flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-5">
+    return <section className="relative flex h-full min-h-0 min-w-0 flex-col" aria-label="Переписка" style={wallpaperBaseStyle(wallpaper)}>
+        <div aria-hidden className="pointer-events-none absolute inset-0" style={wallpaperPatternStyle(wallpaper)}/>
+        <header className="bg-card relative z-10 flex h-16 shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-3">
                 <Button variant="ghost" size="icon" className="md:hidden" aria-label="К списку диалогов" onClick={onBack}><ArrowLeft/></Button>
                 {conversation ? <ContactAvatar name={conversation.contact.name} seed={conversation.avatar_seed} kind={conversation.channel.kind}/> : <Skeleton className="size-10 rounded-full"/>}
@@ -203,24 +208,30 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
                 {conversation && <ConversationActions conversation={conversation} operators={operators} departments={departments} onChanged={onChanged} onUpdated={updated=>{setConversation(updated);onContact(updated);}} onLeft={onLeft} onConflict={onConflict} onError={setError}/>}
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-8" aria-label="Ещё действия"><MoreVertical/></Button></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => setWallpaperOpen(true)}>Фон переписки</DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
                 <Button variant="ghost" size="icon" className="size-8 xl:hidden" aria-label="Открыть карточку клиента" onClick={onCard}><PanelRight/></Button>
                 <Button variant="ghost" size="icon" className="hidden size-8 xl:inline-flex" aria-label="Показать или скрыть панель клиента" aria-pressed={!cardCollapsed} onClick={onToggleCard}>{cardCollapsed ? <PanelRightOpen/> : <PanelRightClose/>}</Button>
             </div>
         </header>
-        {conversation && !conversation.permissions.reply && conversation.status !== 'closed' && <div role="status" className="bg-muted/50 text-muted-foreground border-b px-5 py-2 text-xs">{conversation.permissions.accept ? 'Примите диалог, чтобы ответить клиенту.' : 'Режим наблюдения. Отправка и отметка прочтения недоступны.'}</div>}
-        <div className="relative min-h-0 flex-1">
+        {conversation && !conversation.permissions.reply && conversation.status !== 'closed' && <div role="status" className="text-muted-foreground relative z-10 px-5 py-2 text-xs">{conversation.permissions.accept ? 'Примите диалог, чтобы ответить клиенту.' : 'Режим наблюдения. Отправка и отметка прочтения недоступны.'}</div>}
+        <div className="relative z-10 min-h-0 flex-1">
             <div className="absolute inset-0"><ScrollArea className="h-full" viewportRef={list} viewportClassName="overscroll-contain px-3 py-4 sm:px-6" viewportProps={{role: 'log', 'aria-label': 'История сообщений', 'aria-live': 'polite', onScroll: () => {const el = list.current; if (el) {const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60; follow.current = bottom; setAtBottom(bottom);}}}}>
                 {loading && <div className="text-muted-foreground flex justify-center p-8"><LoaderCircle className="animate-spin" aria-label="Загружаем сообщения"/></div>}
                 {hasOlder && <div className="mb-4 text-center"><Button variant="outline" size="sm" disabled={olderBusy} onClick={() => void loadOlder()}>Ранние сообщения</Button></div>}
                 {!loading && !messages.length && !error && <p className="text-muted-foreground py-10 text-center text-sm">В этом диалоге пока нет сообщений.</p>}
                 <div>{rows.map(({item, newDay, startsGroup}) => <div key={`${item.type}-${item.type === 'message' ? item.message.id : item.activity.id}`}>
-                    {newDay && <div role="separator" className="my-4 flex items-center gap-3 first:mt-0"><span className="bg-border h-px flex-1"/><span className="text-muted-foreground bg-background rounded-full border px-3 py-0.5 text-xs">{dayLabel(item.at)}</span><span className="bg-border h-px flex-1"/></div>}
+                    {newDay && <div role="separator" className="my-4 flex items-center gap-3 first:mt-0"><span className="h-px flex-1 bg-black/10"/><span className="rounded-full px-3 py-0.5 text-xs" style={{background: wallpaper.chip.background, color: wallpaper.chip.color}}>{dayLabel(item.at)}</span><span className="h-px flex-1 bg-black/10"/></div>}
                     {item.type === 'event'
-                        ? <p className="text-muted-foreground my-3 flex justify-center text-center text-xs"><span className="bg-muted rounded-full px-3 py-1">{eventLabel(item.activity, operators)} · {time(item.at)}</span></p>
-                        : <MessageBubble message={item.message} startsGroup={startsGroup} contactName={conversation?.contact.name || ''} contactPhone={conversation?.contact.phone ?? null} seed={conversation?.avatar_seed} onSavePhone={conversation?.permissions.reply ? phone => void savePhone(phone) : undefined}/>}
+                        ? <p className="my-3 flex justify-center text-center text-xs"><span className="rounded-full px-3 py-1" style={{background: wallpaper.chip.background, color: wallpaper.chip.color}}>{eventLabel(item.activity, operators)} · {time(item.at)}</span></p>
+                        : <MessageBubble message={item.message} startsGroup={startsGroup} contactPhone={conversation?.contact.phone ?? null} wallpaper={wallpaper} onSavePhone={conversation?.permissions.reply ? phone => void savePhone(phone) : undefined}/>}
                 </div>)}</div>
                 {pending && <div aria-label={sending ? 'Отправляется' : 'Не доставлено'} className="mt-3">
-                    <article className="flex justify-end"><div className={`max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2 text-sm sm:max-w-[75%] ${pending.kind === 'note' ? 'border border-amber-300/50 bg-amber-100/70 text-amber-950 dark:bg-amber-900/20 dark:text-amber-100' : 'bg-primary text-primary-foreground'} ${sending ? 'opacity-60' : 'ring-1 ring-red-500'}`}>
+                    <article className="flex justify-end"><div className={`max-w-[88%] rounded-[18px] rounded-br-[6px] px-3 py-1.5 text-[16px] leading-[1.35] shadow-[0_1px_1.5px_rgba(20,30,16,.08)] sm:max-w-[75%] ${pending.kind === 'note' ? 'border border-amber-300/50 bg-amber-100/70 text-amber-950 dark:bg-amber-900/20 dark:text-amber-100' : ''} ${sending ? 'opacity-60' : 'ring-1 ring-red-500'}`} style={pending.kind === 'note' ? undefined : {background: wallpaper.outgoing.background, color: wallpaper.outgoing.color}}>
                         {pending.kind === 'note' && <div className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75"><StickyNote className="size-3"/><span>Внутренняя заметка</span></div>}
                         <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{pending.body}</p>
                     </div></article>
@@ -228,12 +239,13 @@ export function ConversationThread({id, refreshTick, drafts, operators, departme
                 </div>}
             </ScrollArea></div>
             {!atBottom && <Button size="icon" variant="secondary" className="absolute right-5 bottom-3 rounded-full shadow-md" aria-label="К последним сообщениям" onClick={scrollToEnd}><ArrowDown/></Button>}
-        </div>        {error && <div role="alert" className="flex items-start justify-between gap-2 border-t border-red-500/20 bg-card px-5 py-2 text-xs text-red-600 dark:text-red-400"><span>{error}</span><Button type="button" variant="ghost" size="icon" className="size-6" onClick={()=>setError('')} aria-label="Скрыть ошибку"><X size={15}/></Button></div>}
-        {conversation?.permissions.reply ? <form onSubmit={e=>{e.preventDefault(); void send();}} className={`shrink-0 border-t border-border p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:p-4 ${kind==='note' ? 'bg-amber-50/60 dark:bg-amber-950/20' : 'bg-card'}`}><Tabs value={kind} onValueChange={value=>setKind(value as typeof kind)} className="mb-2"><TabsList className="h-8"><TabsTrigger value="message" disabled={!!pending} className="px-3 text-xs">Ответ клиенту</TabsTrigger><TabsTrigger value="note" disabled={!!pending} className="px-3 text-xs data-[state=active]:bg-amber-200 data-[state=active]:text-amber-950 dark:data-[state=active]:bg-amber-300 dark:data-[state=active]:text-amber-950">Заметка</TabsTrigger></TabsList></Tabs>
+        </div>        {error && <div role="alert" className="relative z-10 flex items-start justify-between gap-2 border-t border-red-500/20 bg-card px-5 py-2 text-xs text-red-600 dark:text-red-400"><span>{error}</span><Button type="button" variant="ghost" size="icon" className="size-6" onClick={()=>setError('')} aria-label="Скрыть ошибку"><X size={15}/></Button></div>}
+        {conversation?.permissions.reply ? <form onSubmit={e=>{e.preventDefault(); void send();}} className="sticky bottom-0 z-10 shrink-0 p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-4"><Tabs value={kind} onValueChange={value=>setKind(value as typeof kind)} className="mb-2"><TabsList className="h-8 bg-white/70"><TabsTrigger value="message" disabled={!!pending} className="px-3 text-xs">Ответ клиенту</TabsTrigger><TabsTrigger value="note" disabled={!!pending} className="px-3 text-xs data-[state=active]:bg-amber-200 data-[state=active]:text-amber-950 dark:data-[state=active]:bg-amber-300 dark:data-[state=active]:text-amber-950">Заметка</TabsTrigger></TabsList></Tabs>
             <Composer value={body} onChange={setBody} label={kind==='note' ? 'Текст внутренней заметки' : 'Сообщение клиенту'} placeholder={kind==='note' ? 'Видно только вашей команде…' : 'Напишите ответ клиенту…'} maxLength={10000} disabled={sending || !!pending} sending={sending} note={kind==='note'}
                 canSend={!sending && (!!body.trim() || files.length>0)} submitLabel={pending ? 'Повторить отправку' : kind==='note' ? 'Добавить заметку' : 'Отправить'} onTooLong={()=>setError('Сообщение не должно превышать 10000 символов.')}
                 onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault(); void send();}}}/>
             {files.length>0 && <div className="mt-2 flex flex-wrap gap-2">{files.map(file=><span key={file.id} className="inline-flex max-w-full items-center gap-1 rounded-md border border-border px-2 py-1 text-xs"><span className="truncate">{file.name}</span><Button type="button" variant="ghost" size="icon" className="size-5" disabled={!!pending} aria-label={`Убрать ${file.name}`} onClick={()=>setFiles(files.filter(f=>f.id!==file.id))}><X size={12}/></Button></span>)}</div>}
-</form> : <div className="border-t border-border bg-card p-5 text-center text-sm text-muted-foreground">{conversation?.status==='closed' ? 'Диалог завершён. Верните его в очередь, чтобы продолжить.' : 'Доступен просмотр переписки'}</div>}
+</form> : <div className="sticky bottom-0 z-10 p-5 text-center text-sm" style={{color: wallpaper.chip.color}}>{conversation?.status==='closed' ? 'Диалог завершён. Верните его в очередь, чтобы продолжить.' : 'Доступен просмотр переписки'}</div>}
+        <WallpaperPicker open={wallpaperOpen} onClose={() => setWallpaperOpen(false)}/>
     </section>;
 }

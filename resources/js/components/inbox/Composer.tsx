@@ -69,9 +69,9 @@ export function Composer({value, onChange, onKeyDown, label, placeholder, maxLen
     }
 
     return <div className="relative">
-        <div className={cn('rounded-2xl border shadow-sm transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30', note ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/30' : 'bg-background')}>
+        <div className={cn('rounded-2xl shadow-sm transition-shadow focus-within:ring-[3px] focus-within:ring-black/10', note ? 'bg-amber-50 dark:bg-amber-950/30' : 'bg-white/90')}>
             <Textarea ref={input} aria-label={label} rows={2} maxLength={maxLength} disabled={disabled} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown}
-                className="field-sizing-content block max-h-44 min-h-[56px] w-full resize-none rounded-t-2xl rounded-b-none border-0 bg-transparent px-4 pt-3.5 pb-1 shadow-none focus-visible:ring-0 dark:bg-transparent"/>
+                className="field-sizing-content block max-h-44 min-h-[56px] w-full resize-none rounded-t-2xl rounded-b-none border-0 bg-transparent px-4 pt-3.5 pb-1 text-[16px] shadow-none focus-visible:ring-0 md:text-[16px] dark:bg-transparent"/>
             <div className="flex items-center gap-2 px-2 pt-1 pb-2">
                 <div className="flex shrink-0 items-center gap-1">
                     <Button type="button" variant="ghost" size="icon" aria-label="Настроить быстрые ответы" title="Настроить быстрые ответы" disabled={disabled} onClick={() => setSettings(true)} className="text-muted-foreground size-8 rounded-full"><Settings2 className="size-4"/></Button>

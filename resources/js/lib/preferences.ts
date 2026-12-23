@@ -1,6 +1,7 @@
 import {useSyncExternalStore} from 'react';
 import {DEFAULT_HOTKEYS, type HotkeyAction} from '@/lib/hotkeys';
 import type {SoundId} from '@/lib/sounds';
+import {CHAT_WALLPAPERS} from '@/lib/chat-wallpapers';
 
 /** Per-device application preferences (the theme, sounds, shortcuts). Stored in this browser only. */
 export type Preferences = {
@@ -8,6 +9,7 @@ export type Preferences = {
     browserNotifications: boolean;
     sounds: {enabled: boolean; newConversation: SoundId; message: SoundId; visitor: SoundId};
     hotkeys: Record<HotkeyAction, string>;
+    chatWallpaper: string;
 };
 
 const KEY = 'aidesk-preferences-v1';
@@ -18,6 +20,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     browserNotifications: false,
     sounds: {enabled: true, newConversation: 'default', message: 'pop', visitor: 'off'},
     hotkeys: DEFAULT_HOTKEYS,
+    chatWallpaper: 'doodles',
 };
 
 function merge(raw: unknown): Preferences {
@@ -27,6 +30,7 @@ function merge(raw: unknown): Preferences {
         browserNotifications: typeof value.browserNotifications === 'boolean' ? value.browserNotifications : DEFAULT_PREFERENCES.browserNotifications,
         sounds: {...DEFAULT_PREFERENCES.sounds, ...(value.sounds ?? {})},
         hotkeys: {...DEFAULT_PREFERENCES.hotkeys, ...(value.hotkeys ?? {})},
+        chatWallpaper: CHAT_WALLPAPERS.some(item => item.id === value.chatWallpaper) ? value.chatWallpaper as string : DEFAULT_PREFERENCES.chatWallpaper,
     };
 }
 

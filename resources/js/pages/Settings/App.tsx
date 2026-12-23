@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { settingsLayout } from '@/layouts/settings-layout';
 import { comboFromEvent, DEFAULT_HOTKEYS, HOTKEY_ACTIONS, hasModifier, prettyCombo, type HotkeyAction } from '@/lib/hotkeys';
 import { DEFAULT_PREFERENCES, updatePreferences, usePreferences, type Preferences } from '@/lib/preferences';
+import { CHAT_WALLPAPERS, wallpaperBaseStyle, wallpaperPatternStyle } from '@/lib/chat-wallpapers';
 import { playSound, SOUND_OPTIONS, type SoundId } from '@/lib/sounds';
 import { cn } from '@/lib/utils';
 
@@ -70,6 +71,25 @@ function General({ preferences }: { preferences: Preferences }) {
                 <Row title="Тема" hint="«Как в системе» следует настройке вашей операционной системы.">
                     <div className="w-48"><SelectField label="Тема" value={preferences.theme} onValueChange={(value) => updatePreferences({ theme: value as Preferences['theme'] })} options={[{ value: 'light', label: 'Светлая' }, { value: 'dark', label: 'Тёмная' }, { value: 'system', label: 'Как в системе' }]} /></div>
                 </Row>
+                <div className="py-4">
+                    <p className="text-sm font-medium">Фон переписки</p>
+                    <p className="text-muted-foreground mt-1 text-sm leading-5">Личный фон диалога: градиент, узор и цвета входящих и исходящих сообщений. Настройка хранится в этом браузере.</p>
+                    <div role="radiogroup" aria-label="Фон переписки" className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                        {CHAT_WALLPAPERS.map((wallpaper) => {
+                            const active = preferences.chatWallpaper === wallpaper.id;
+                            return (
+                                <button key={wallpaper.id} type="button" role="radio" aria-checked={active} aria-label={wallpaper.name} onClick={() => updatePreferences({ chatWallpaper: wallpaper.id })} className={cn('rounded-2xl border p-2 text-left transition-colors', active ? 'border-primary ring-primary/30 ring-2' : 'hover:border-foreground/20')}>
+                                    <span className="relative flex h-28 flex-col justify-end gap-1.5 overflow-hidden rounded-xl p-2" style={wallpaperBaseStyle(wallpaper)}>
+                                        <span aria-hidden className="pointer-events-none absolute inset-0" style={wallpaperPatternStyle(wallpaper, Math.round(wallpaper.patternSize / 2))}/>
+                                        <span className="relative z-10 max-w-[85%] self-start rounded-xl rounded-bl-sm px-2 py-1 text-[10px] shadow-sm" style={{ background: wallpaper.incoming.background, color: wallpaper.incoming.color }}>Привет</span>
+                                        <span className="relative z-10 max-w-[85%] self-end rounded-xl rounded-br-sm px-2 py-1 text-[10px] shadow-sm" style={{ background: wallpaper.outgoing.background, color: wallpaper.outgoing.color }}>Ответ</span>
+                                    </span>
+                                    <span className="mt-1.5 block truncate text-xs">{wallpaper.name}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
                 <Row title="Браузерные уведомления" hint={!supported ? 'Этот браузер не поддерживает уведомления.' : permission === 'denied' ? 'Уведомления запрещены в настройках браузера для этого сайта. Разрешите их в адресной строке и включите переключатель снова.' : 'Каждый сотрудник включает уведомления сам. Браузер спросит разрешение при первом включении. Уведомление появляется, когда вкладка в фоне, и не содержит имени и текста сообщения.'}>
                     <Switch aria-label="Браузерные уведомления" checked={preferences.browserNotifications && permission === 'granted'} disabled={!supported || permission === 'denied'} onCheckedChange={(value) => void toggleNotifications(value)} />
                 </Row>
