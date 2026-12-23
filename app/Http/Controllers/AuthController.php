@@ -20,13 +20,15 @@ class AuthController extends Controller
 
     public function store(Request $request)
     {
-        $data = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string']]);
+        $data = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string'], 'remember' => ['sometimes', 'boolean']]);
+        $remember = $request->boolean('remember');
+        unset($data['remember']);
         $data['email'] = Str::lower(trim($data['email']));
         $key = 'login:'.hash('sha256', $data['email'].'|'.$request->ip());
         if (RateLimiter::tooManyAttempts($key, 5)) {
             throw ValidationException::withMessages(['email' => 'Слишком много попыток. Повторите через минуту.']);
         }
-        if (! Auth::attempt([...$data, 'is_active' => true, fn ($query) => $query->where(fn ($scope) => $scope->whereNotNull('organization_id')->orWhere('role', Role::SuperAdmin->value))])) {
+        if (! Auth::attempt([...$data, 'is_active' => true, fn ($query) => $query->where(fn ($scope) => $scope->whereNotNull('organization_id')->orWhere('role', Role::SuperAdmin->value))], $remember)) {
             RateLimiter::hit($key, 60);
             throw ValidationException::withMessages(['email' => 'Неверный адрес почты или пароль.']);
         }

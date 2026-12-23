@@ -46,6 +46,25 @@ it('authenticates a provisioned user, regenerates session and logs out', functio
     $this->assertGuest();
 });
 
+it('shows remember me on the login form and keeps the session only when it is checked', function () {
+    [, $owner] = accessOrganization();
+    $owner->forceFill(['remember_token' => null])->save();
+    $this->get('/login')->assertOk()->assertInertia(fn ($page) => $page->component('Auth/Login'));
+
+    $plain = $this->post('/login', ['email' => $owner->email, 'password' => 'SecurePassword123']);
+    $plain->assertRedirect('/settings/organization');
+    $this->assertAuthenticatedAs($owner);
+    expect($owner->fresh()->remember_token)->toBeNull();
+    $plain->assertCookieMissing(auth()->guard()->getRecallerName());
+    $this->post('/logout')->assertRedirect('/login');
+
+    $remembered = $this->post('/login', ['email' => $owner->email, 'password' => 'SecurePassword123', 'remember' => true]);
+    $remembered->assertRedirect('/settings/organization');
+    $this->assertAuthenticatedAs($owner);
+    expect($owner->fresh()->remember_token)->not->toBeNull();
+    $remembered->assertCookie(auth()->guard()->getRecallerName());
+});
+
 it('rejects disabled and unprovisioned accounts and limits password guessing', function () {
     [, $owner] = accessOrganization();
     $owner->is_active = false;
