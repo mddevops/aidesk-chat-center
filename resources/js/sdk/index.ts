@@ -153,6 +153,26 @@ type State = {visits: number; closedAt: number; inviteAt: number; firstMessageAt
             post({type: 'aidesk:visible', visible: open, mobile: mobile()});
         }
         launcher.addEventListener('click', () => setOpen(true));
+        // Site buttons such as «Написать менеджеру» pass the car card through data attributes and open this chat.
+        const carAttr = (el: Element, key: string) => (el.getAttribute('data-' + key) || el.getAttribute(key) || '').trim();
+        const carUrl = (value: string) => {
+            if (!value) return '';
+            try {const url = new URL(value, location.href); return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';} catch {return '';}
+        };
+        let lastCar = '', lastCarAt = 0;
+        document.addEventListener('click', event => {
+            const target = event.target instanceof Element ? event.target.closest('[chat-car-name],[data-chat-car-name]') : null;
+            if (!target) return;
+            const name = carAttr(target, 'chat-car-name').slice(0, 200);
+            if (!name) return;
+            event.preventDefault();
+            const card = {type: 'aidesk:car', name, price: carAttr(target, 'chat-car-price').slice(0, 80), image: carUrl(carAttr(target, 'chat-car-img')), url: carUrl(carAttr(target, 'chat-car-url') || (target instanceof HTMLAnchorElement ? target.href : ''))};
+            const stamp = card.name + '|' + card.price + '|' + card.image + '|' + card.url;
+            if (stamp === lastCar && Date.now() - lastCarAt < 1500) {setOpen(true); return;}
+            lastCar = stamp; lastCarAt = Date.now();
+            setOpen(true);
+            queue(card);
+        }, true);
         // Hover effect «dialog»: the window opens when a pointer enters the round desktop button (never on touch screens).
         launcher.addEventListener('mouseenter', () => {if (!mobile() && matchMedia('(hover:hover)').matches && buttonAnimation(c, false).shape === 'round' && buttonAnimation(c, false).hover === 'dialog') setOpen(true);});
         bubble.addEventListener('click', () => setOpen(true));

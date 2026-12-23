@@ -16,7 +16,7 @@ function ChannelMark({ kind }: { kind: string }) {
 import { Composer } from './Composer';
 import { ConversationActions } from './ConversationActions';
 import { canonicalPhone, dayKey, dayLabel, splitPhones } from './format';
-import { type Activity, type Attachment, type Conversation, type Entry, type Message, type MessagePage, type Operator, statuses, time } from './types';
+import { type Activity, type Attachment, type CarCard, type Conversation, type Entry, type Message, type MessagePage, type Operator, statuses, time } from './types';
 import { usePreferences } from '@/lib/preferences';
 import { chatWallpaper, wallpaperBaseStyle, wallpaperPatternStyle, type ChatWallpaper } from '@/lib/chat-wallpapers';
 import { WallpaperPicker } from './WallpaperPicker';
@@ -53,13 +53,27 @@ function PhoneLink({raw, saved, onSave}: {raw: string; saved: boolean; onSave?: 
     </DropdownMenu>;
 }
 
+function CarCardView({card}: {card: CarCard}) {
+    const inner = <>
+        {card.image && <img src={card.image} alt="" referrerPolicy="no-referrer" className="size-[72px] shrink-0 rounded-lg object-cover"/>}
+        <span className="min-w-0">
+            <span className="block font-medium leading-snug">{card.name}</span>
+            {card.price && <span className="mt-1 block text-[15px] font-semibold">{card.price}</span>}
+            {card.url && <span className="mt-1 block text-[12px] underline underline-offset-2 opacity-80">Открыть на сайте</span>}
+        </span>
+    </>;
+    const className = 'flex min-w-[220px] items-center gap-2.5 text-inherit no-underline';
+    return card.url ? <a href={card.url} target="_blank" rel="noopener noreferrer" title="Открыть автомобиль" className={`${className} cursor-pointer rounded-lg`}>{inner}</a> : <div className={className}>{inner}</div>;
+}
+
 function MessageBubble({message, startsGroup, contactPhone, wallpaper, onSavePhone}: {message: Message; startsGroup: boolean; contactPhone: string | null; wallpaper: ChatWallpaper; onSavePhone?: (raw: string) => void}) {
     const note = message.kind === 'note', operator = message.sender_type === 'operator';
     const tone = operator ? wallpaper.outgoing : wallpaper.incoming;
     return <article data-message-id={message.id} className={`flex ${note ? 'justify-center' : operator ? 'justify-end' : 'justify-start'} ${startsGroup ? 'mt-2.5' : 'mt-1'}`}>
         <div className={`max-w-[88%] rounded-[18px] px-3 py-1.5 text-[16px] leading-[1.35] shadow-[0_1px_1.5px_rgba(20,30,16,.08)] sm:max-w-[75%] ${note ? 'w-full max-w-full border border-amber-300/50 bg-amber-100/70 text-amber-950 sm:max-w-full dark:bg-amber-900/20 dark:text-amber-100' : operator ? 'rounded-br-[6px]' : 'rounded-bl-[6px]'}`} style={note ? undefined : {background: tone.background, color: tone.color}}>
             {note && <div className="mb-0.5 flex items-center gap-1 text-xs font-medium opacity-75"><StickyNote className="size-3"/><span>Внутренняя заметка</span></div>}
-            <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{message.sender_type === 'visitor' && !note ? splitPhones(message.body).map((piece, index) => typeof piece === 'string' ? piece : <PhoneLink key={index} raw={piece.phone} saved={canonicalPhone(piece.phone) === contactPhone} onSave={onSavePhone}/>) : message.body}</p>
+            {message.card?.name && <CarCardView card={message.card}/>}
+            {(!message.card?.name || (message.body && message.body !== message.card.name && message.body !== `${message.card.name}\n${message.card.price ?? ''}`)) && <p className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${message.card?.name ? 'mt-2' : ''}`}>{message.sender_type === 'visitor' && !note ? splitPhones(message.body).map((piece, index) => typeof piece === 'string' ? piece : <PhoneLink key={index} raw={piece.phone} saved={canonicalPhone(piece.phone) === contactPhone} onSave={onSavePhone}/>) : message.body}</p>}
             {message.attachments.map(file => <a key={file.id} className="mt-2 flex max-w-full items-center gap-2 rounded-lg border border-current/20 p-2 underline-offset-2 hover:underline" href={`/api/v1/attachments/${file.id}`} download><FileText className="size-4 shrink-0"/><span className="min-w-0 break-all">{file.name}</span></a>)}
             <div className="mt-0.5 flex items-center justify-end gap-1 text-[12px] leading-none opacity-60"><time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString('ru')}>{time(message.created_at)}</time>{operator && (message.kind === 'message' && message.delivery_status !== 'stored' ? <CheckCheck className="size-3.5" aria-label={message.delivery_status === 'read' ? 'Прочитано посетителем' : 'Получено браузером посетителя'}/> : <Check className="size-3.5" aria-label="Сохранено на сервере"/>)}</div>
         </div>

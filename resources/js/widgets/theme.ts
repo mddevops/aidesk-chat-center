@@ -266,6 +266,15 @@ export const STATIC_CSS = `
 .aw-bubble-msg{max-width:78%;padding:9px 13px;border-radius:16px 16px 16px 4px;background:#f1f0f0;color:#1b1f23;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--aw-size);line-height:1.35}
 .aw-dark .aw-bubble-msg{background:#2b2f39;color:#e8eaed}
 .aw-me .aw-bubble-msg{border-radius:16px 16px 4px 16px;background:var(--aw-client);color:#fff}
+.aw-car{display:flex;align-items:center;gap:10px;min-width:220px;max-width:280px;padding:8px;overflow:hidden;border-radius:12px;background:#fff;color:#1b1f23;text-decoration:none;box-shadow:0 1px 2px rgba(15,23,20,.08)}
+.aw-me .aw-car{background:#fff;color:#1b1f23}
+.aw-dark .aw-car,.aw-dark .aw-me .aw-car{background:#1d2027;color:#e8eaed}
+.aw-car img{display:block;flex:none;width:72px;height:72px;border-radius:8px;object-fit:cover;background:#e8eaed}
+.aw-car-text{min-width:0;display:flex;flex-direction:column;gap:4px}
+.aw-car b{display:block;font-size:14px;line-height:1.3;font-weight:600}
+.aw-car em{display:block;font-style:normal;font-size:13px;line-height:1.3;font-weight:700}
+.aw-bubble-msg:has(.aw-car),.aw-me .aw-bubble-msg:has(.aw-car){padding:4px;background:transparent;color:#1b1f23}
+.aw-dark .aw-bubble-msg:has(.aw-car),.aw-dark .aw-me .aw-bubble-msg:has(.aw-car){color:#e8eaed}
 .aw-meta{display:block;margin-top:3px;font-size:11px;opacity:.7}
 .aw-sys{margin:0 0 10px;text-align:center;font-size:13px;color:#6a737d}
 .aw-dark .aw-sys{color:#9aa0a6}
@@ -297,9 +306,16 @@ export const STATIC_CSS = `
 .aw-error{margin:0 0 8px;font-size:12px;color:#c4301f}
 .aw-dark .aw-error{color:#ff9d92}
 .aw-composer{position:relative;flex:none;height:110px;border-top:1px solid #e6e8eb;background:#fff;z-index:4}
+.aw-composer.aw-has-draft{height:auto}
 .aw-dark .aw-composer{background:#1d2027;border-top-color:#333844}
 .aw-composer textarea{display:block;width:100%;height:76px;padding:14px 58px 0 16px;border:0;resize:none;outline:0;background:transparent;color:inherit;font:inherit;font-size:var(--aw-size);line-height:20px}
+.aw-draft{position:relative;padding:8px 36px 8px 10px;border-bottom:1px solid #e6e8eb}
+.aw-dark .aw-draft{border-bottom-color:#333844}
+.aw-draft-form{margin:0 0 12px;border:1px solid #e6e8eb;border-radius:12px}
+.aw-draft .aw-car{max-width:none;box-shadow:none;padding:0;background:transparent}
+.aw-draft button{position:absolute;top:8px;right:8px;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;opacity:.6}
 .aw-send{position:absolute;top:12px;right:13px;width:34px;height:34px;border:0;border-radius:50%;background:#f1f0f0;color:#fff;cursor:pointer;display:grid;place-items:center;transition:background-color .2s}
+.aw-has-draft .aw-send{top:auto;bottom:42px}
 .aw-send.aw-ready{background:var(--aw-client)}
 .aw-send:disabled{cursor:default}
 .aw-tools{position:absolute;left:6px;bottom:6px;display:flex;align-items:center;gap:4px;font-size:12px}

@@ -151,7 +151,20 @@ it('upgrades legacy flat configurations and keeps defaults for missing groups', 
         ->and($config['consents']['items'])->toBe([['id' => 'personal', 'required' => true, 'text' => 'Я даю [согласие](https://legacy.example/privacy) на обработку персональных данных']])
         ->and($config['rating']['scale'])->toBe(2)
         ->and($config['auto_actions']['rules'])->toHaveCount(3)
-        ->and($config['contact_form']['fields'][1]['label'])->toBe('Ваш телефон');
+        ->and($config['contact_form']['fields'][1]['label'])->toBe('Ваш телефон')
+        ->and($config['design']['texts']['car_hello'])->toBe('Здравствуйте, интересует этот автомобиль.');
+});
+
+it('stores a per-site car greeting and returns it in the published configuration', function () {
+    [$owner, $site] = widgetOwner();
+    $this->actingAs($owner);
+    $widget = $this->postJson('/api/v1/widgets/sites/'.$site->id)->json('data');
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => 1, 'configuration' => widgetConfig(['design' => ['texts' => ['car_hello' => 'Добрый день, хочу узнать про этот автомобиль.']]])])->assertOk()
+        ->assertJsonPath('data.draft.design.texts.car_hello', 'Добрый день, хочу узнать про этот автомобиль.');
+    $this->postJson('/api/v1/widgets/'.$widget['id'].'/publish', ['revision' => 2])->assertOk();
+    $this->getJson('/widget/v1/channels/'.$widget['channel_public_id'].'/configuration', ['Origin' => $site->origin])->assertOk()
+        ->assertJsonPath('data.configuration.design.texts.car_hello', 'Добрый день, хочу узнать про этот автомобиль.');
+    $this->putJson('/api/v1/widgets/'.$widget['id'], ['revision' => widgetRevision($this, $widget['id']), 'configuration' => widgetConfig(['design' => ['texts' => ['car_hello' => str_repeat('а', 301)]]])])->assertUnprocessable()->assertJsonValidationErrors(['design.texts.car_hello']);
 });
 
 it('ignores browser-autofilled captcha fields while captcha is disabled', function () {
@@ -471,6 +484,35 @@ it('lets the visitor write without a form by default, names them by number and l
     [$stranger] = widgetOwner();
     $this->actingAs($stranger)->patchJson('/api/v1/conversations/'.$conversation->id.'/contact', ['name' => 'Чужой'])->assertNotFound();
     expect(Contact::withoutGlobalScopes()->findOrFail($contact->id)->name)->toBe('Иван Петров');
+});
+
+it('stores a visitor car card and rejects unsafe card links', function () {
+    Queue::fake();
+    [$owner, $site] = widgetOwner();
+    [, $base] = widgetPublished($this, $owner, $site, ['contact_form' => ['when' => 'never']]);
+    $token = $this->postJson($base.'/sessions', [], ['Origin' => $site->origin])->assertCreated()->json('data.credential');
+    $headers = ['Authorization' => 'Bearer '.$token, 'Origin' => $site->origin];
+    $card = ['name' => 'Kia K5, 2021', 'price' => '2 450 000 ₽', 'image' => 'https://cdn.example/k5.jpg', 'url' => 'https://widget.example/cars/k5'];
+    $id = (string) Str::uuid();
+    $this->postJson($base.'/messages', ['client_message_id' => $id, 'card' => $card], $headers)
+        ->assertCreated()
+        ->assertJsonPath('data.card.name', 'Kia K5, 2021')
+        ->assertJsonPath('data.card.price', '2 450 000 ₽')
+        ->assertJsonPath('data.card.image', 'https://cdn.example/k5.jpg')
+        ->assertJsonPath('data.card.url', 'https://widget.example/cars/k5')
+        ->assertJsonPath('data.body', "Kia K5, 2021\n2 450 000 ₽");
+    $this->postJson($base.'/messages', ['client_message_id' => $id, 'card' => $card], $headers)->assertOk();
+    $this->postJson($base.'/messages', ['client_message_id' => $id, 'card' => [...$card, 'price' => '1 ₽']], $headers)->assertStatus(409);
+    $this->postJson($base.'/messages', ['client_message_id' => (string) Str::uuid(), 'body' => 'Здравствуйте, интересует этот автомобиль.', 'card' => $card], $headers)
+        ->assertCreated()
+        ->assertJsonPath('data.body', 'Здравствуйте, интересует этот автомобиль.')
+        ->assertJsonPath('data.card.name', 'Kia K5, 2021');
+    $this->getJson($base.'/messages', $headers)->assertOk()->assertJsonPath('data.0.card.name', 'Kia K5, 2021');
+    $this->postJson($base.'/messages', ['client_message_id' => (string) Str::uuid(), 'card' => ['name' => 'X', 'image' => 'javascript:alert(1)']], $headers)->assertUnprocessable();
+    $this->postJson($base.'/messages', ['client_message_id' => (string) Str::uuid(), 'card' => ['image' => 'https://cdn.example/k5.jpg']], $headers)->assertUnprocessable();
+    $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+    $this->actingAs($owner)->getJson('/api/v1/conversations/'.$conversation->id.'/messages')->assertOk()->assertJsonPath('data.0.card.name', 'Kia K5, 2021')->assertJsonPath('data.0.card.url', 'https://widget.example/cars/k5');
+    $this->postJson('/api/v1/conversations/'.$conversation->id.'/messages', ['body' => 'Ответ', 'client_message_id' => (string) Str::uuid(), 'card' => $card])->assertUnprocessable();
 });
 
 it('keeps requiring identity before the first message when the widget asks for contacts', function () {

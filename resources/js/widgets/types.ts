@@ -30,7 +30,7 @@ export type WidgetConfig = {
         client_message: string;
         pattern: string;
         icon: string;
-        texts: {online_title: string; offline_title: string; offline_message: string; header_title: string; header_subtitle: string; agent_title?: string; greeting: string};
+        texts: {online_title: string; offline_title: string; offline_message: string; header_title: string; header_subtitle: string; agent_title?: string; greeting: string; car_hello?: string};
     };
     auto_actions: {rules: Rule[]};
     contact_form: {when: 'never' | 'before' | 'during'; fields: FormField[]};

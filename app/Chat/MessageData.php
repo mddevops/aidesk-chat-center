@@ -16,14 +16,23 @@ class MessageData
             'kind' => [$operator ? 'sometimes' : 'prohibited', Rule::in(['message', 'note'])],
             'attachment_ids' => ['sometimes', 'array', 'max:5'],
             'attachment_ids.*' => ['integer', 'min:1', 'distinct'],
+            'card' => [$operator ? 'prohibited' : 'sometimes', 'nullable', 'array'],
         ]);
         $body = trim($data['body'] ?? '');
         $attachments = array_map('intval', $data['attachment_ids'] ?? []);
         sort($attachments);
-        if ($body === '' && $attachments === []) {
+        $card = $operator ? null : CarCard::normalize($data['card'] ?? null);
+        if ($card) {
+            if ($attachments !== []) {
+                throw ValidationException::withMessages(['card' => 'Карточку автомобиля нельзя совмещать с файлами.']);
+            }
+            if ($body === '') {
+                $body = CarCard::caption($card);
+            }
+        } elseif ($body === '' && $attachments === []) {
             throw ValidationException::withMessages(['body' => 'Введите сообщение или прикрепите файл.']);
         }
 
-        return ['client_message_id' => strtolower($data['client_message_id']), 'body' => $body, 'kind' => $operator ? ($data['kind'] ?? 'message') : 'message', 'attachment_ids' => $attachments];
+        return ['client_message_id' => strtolower($data['client_message_id']), 'body' => $body, 'kind' => $operator ? ($data['kind'] ?? 'message') : 'message', 'attachment_ids' => $attachments, 'card' => $card];
     }
 }

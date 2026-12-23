@@ -75,7 +75,9 @@ class SendMessage
 
     private function persist(Conversation $conversation, array $data, string $senderKey, ?int $visitorId, ?int $operatorId): array
     {
-        $hash = hash('sha256', json_encode([$data['kind'], $data['body'], $data['attachment_ids']], JSON_THROW_ON_ERROR));
+        $card = $data['card'] ?? null;
+        // Keep the previous hash for ordinary messages so an in-flight retry is not treated as a conflict.
+        $hash = hash('sha256', json_encode($card ? [$data['kind'], $data['body'], $data['attachment_ids'], $card] : [$data['kind'], $data['body'], $data['attachment_ids']], JSON_THROW_ON_ERROR));
         $existing = Message::where('conversation_id', $conversation->id)->where('sender_key', $senderKey)->where('client_message_id', $data['client_message_id'])->first();
         $files = Attachment::whereIn('id', $data['attachment_ids'])->orderBy('id')->lockForUpdate()->get();
         if ($files->count() !== count($data['attachment_ids'])) {
@@ -111,7 +113,7 @@ class SendMessage
         $message = Message::create([
             'conversation_id' => $conversation->id, 'sequence' => $conversation->last_sequence,
             'sender_key' => $senderKey, 'sender_type' => $visitorId !== null ? 'visitor' : 'operator',
-            'operator_id' => $operatorId, 'kind' => $data['kind'], 'body' => $data['body'],
+            'operator_id' => $operatorId, 'kind' => $data['kind'], 'body' => $data['body'], 'card' => $card,
             'client_message_id' => $data['client_message_id'], 'payload_hash' => $hash,
         ]);
         foreach ($files as $file) {

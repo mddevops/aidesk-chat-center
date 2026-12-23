@@ -6,8 +6,9 @@ import {renderConsent} from './consent';
 import {isDark, rootVars, STATIC_CSS} from './theme';
 import type {WidgetConfig} from './types';
 
-type Message = {delivery_status: string; created_at: string; id: number; sequence: number; body: string; sender_type: string; operator_name: string | null; operator_avatar_url?: string | null; kind?: string; dialog?: string; attachments: {id: number; name: string}[]};
-type Pending = {client_message_id: string; body: string; attachment_ids: number[]};
+type CarCard = {type?: string; name: string; price: string | null; image: string | null; url: string | null};
+type Message = {delivery_status: string; created_at: string; id: number; sequence: number; body: string; card?: CarCard | null; sender_type: string; operator_name: string | null; operator_avatar_url?: string | null; kind?: string; dialog?: string; attachments: {id: number; name: string}[]};
+type Pending = {client_message_id: string; body: string; attachment_ids: number[]; card?: CarCard | null};
 export type PreviewView = 'chat' | 'buttons' | 'rating' | 'contact' | 'consent' | 'offline';
 type Waiter = {resolve: (value: string) => void; reject: () => void};
 declare global {
@@ -64,6 +65,31 @@ function Face({name, url, className, children}: {name: string; url: string | nul
     const [failed, setFailed] = useState<string | null>(null);
     return <span className={className} aria-hidden="true">{url && failed !== url ? <img src={url} alt="" onError={() => setFailed(url)}/> : initial(name)}{children}</span>;
 }
+function safeHttp(value: unknown): string | null {
+    if (typeof value !== 'string' || !value) return null;
+    try {const url = new URL(value); return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;} catch {return null;}
+}
+function readCar(data: Record<string, unknown>): CarCard | null {
+    const name = typeof data.name === 'string' ? data.name.trim().slice(0, 200) : '';
+    if (!name) return null;
+    const price = typeof data.price === 'string' ? data.price.trim().slice(0, 80) : '';
+    return {name, price: price || null, image: safeHttp(data.image), url: safeHttp(data.url)};
+}
+function carCaption(card: CarCard): string {return card.price ? card.name + '\n' + card.price : card.name;}
+const CAR_HELLO = 'Здравствуйте, интересует этот автомобиль.';
+function carHello(config: WidgetConfig): string {return (config.design.texts.car_hello ?? CAR_HELLO).trim();}
+function cardOnlyBody(message: {body: string; card?: CarCard | null}): boolean {
+    if (!message.card?.name) return false;
+    return !message.body || message.body === carCaption(message.card) || message.body === message.card.name;
+}
+function CarView({card}: {card: CarCard}) {
+    const [failed, setFailed] = useState(false);
+    const body = <>
+        {card.image && !failed && <img src={card.image} alt="" onError={() => setFailed(true)}/>}
+        <span className="aw-car-text"><b>{card.name}</b>{card.price && <em>{card.price}</em>}</span>
+    </>;
+    return card.url ? <a className="aw-car" href={card.url} target="_blank" rel="noopener noreferrer" title="Открыть автомобиль">{body}</a> : <div className="aw-car">{body}</div>;
+}
 
 export function WidgetRuntime({configuration: c, channel = '', parentOrigin = '', preview = false, previewView = 'chat', embedded = false, compact = false, onClose}: {configuration: WidgetConfig; channel?: string; parentOrigin?: string; preview?: boolean; previewView?: PreviewView; embedded?: boolean; compact?: boolean; onClose?: () => void}) {
     const [credential, setCredential] = useState<string | null>(null);
@@ -79,6 +105,9 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     const [accepted, setAccepted] = useState<Record<string, boolean>>({});
     const [askForm, setAskForm] = useState(false);
     const [queued, setQueued] = useState<string | null>(null);
+    const [draftCard, setDraftCard] = useState<CarCard | null>(null);
+    const offerCar = useRef<(card: CarCard) => void>(() => undefined);
+    const helloPending = useRef(false);
     const [error, setError] = useState('');
     const [networkError, setNetworkError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -145,7 +174,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     };
     function resetSession() {
         token.current = null; setCredential(null); setStarted(false); setIdentified(false); setMessages([]); cursor.current = 0; marked.current = 0; lastOperator.current = 0;
-        setPending(null); setEmojiOpen(false); setRated(null); setRatingScore(0); setRatingComment(''); setRatingDismissed(false); setClosed(false); setFresh(false); setEarlier([]); convId.current = null; post('aidesk:forget');
+        setPending(null); setDraftCard(null); setEmojiOpen(false); setRated(null); setRatingScore(0); setRatingComment(''); setRatingDismissed(false); setClosed(false); setFresh(false); setEarlier([]); convId.current = null; post('aidesk:forget');
     }
     async function request(path: string, method = 'GET', data?: unknown): Promise<any> {
         const form = data instanceof FormData;
@@ -233,6 +262,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             if (data.type === 'aidesk:invite' && text(data.text, 500)) setInvites(old => old.includes(text(data.text, 500)) ? old : [...old, text(data.text, 500)]);
             if (data.type === 'aidesk:system' && text(data.text, 500)) setNotes(old => old.includes(text(data.text, 500)) ? old : [...old, text(data.text, 500)]);
             if (data.type === 'aidesk:offline_invite' && text(data.text, 500)) setOfflineInvite({title: text(data.title, 60), text: text(data.text, 500)});
+            if (data.type === 'aidesk:car') {const card = readCar(data); if (card) offerCar.current(card);}
         };
         window.addEventListener('message', receive); post('aidesk:ready');
         return () => window.removeEventListener('message', receive);
@@ -265,13 +295,13 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         lastOperator.current = Math.max(lastOperator.current, last.id);
     }, [messages]);
 
-    async function sendText(text: string) {
-        const payload = pending || {client_message_id: crypto.randomUUID(), body: text.trim(), attachment_ids: [] as number[]};
-        if (!payload.body && !payload.attachment_ids.length) return;
-        setPending(payload); setFailed(false); setBusy(true); setError(''); setBody(''); setEmojiOpen(false); atBottom.current = true;
+    async function sendText(text: string, card: CarCard | null = null) {
+        const payload = pending || {client_message_id: crypto.randomUUID(), body: text.trim() || (card ? carCaption(card) : ''), attachment_ids: [] as number[], card};
+        if (!payload.body && !payload.attachment_ids.length && !payload.card) return;
+        setPending(payload); setFailed(false); setBusy(true); setError(''); setBody(''); setDraftCard(null); setEmojiOpen(false); atBottom.current = true;
         try {
             await ensureSession();
-            const result = await request('/messages', 'POST', payload);
+            const result = await request('/messages', 'POST', payload.card ? {client_message_id: payload.client_message_id, body: payload.body, card: payload.card} : {client_message_id: payload.client_message_id, body: payload.body, attachment_ids: payload.attachment_ids});
             // The first message after a closed dialog opens a new one: its sequence restarts, so recover() switches to it.
             if (!closed) setMessages(old => [...old.filter(m => m.id !== result.data.id), result.data].sort((a, b) => a.sequence - b.sequence));
             else await recover();
@@ -280,7 +310,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             const status = (e as Error & {status?: number}).status;
             if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
                 // The server refused the message for good: give the text back for editing and say why.
-                setPending(null); setBody(payload.body); setError(e instanceof Error ? e.message : 'Сообщение не принято.');
+                setPending(null); setBody(payload.card && payload.body === carCaption(payload.card) ? '' : payload.body); if (payload.card) setDraftCard(payload.card); setError(e instanceof Error ? e.message : 'Сообщение не принято.');
             } else {
                 // The outcome is unknown: the same client_message_id is retried, so a delivered message is never duplicated.
                 setFailed(true);
@@ -289,7 +319,7 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
     }
     function cancelPending() {
         if (!pending) return;
-        setBody(pending.body); setPending(null); setFailed(false); setError('');
+        setBody(pending.card && pending.body === carCaption(pending.card) ? '' : pending.body); if (pending.card) setDraftCard(pending.card); setPending(null); setFailed(false); setError('');
     }
     async function identify(event: FormEvent) {
         event.preventDefault(); if (preview) return; setBusy(true); setError('');
@@ -302,21 +332,38 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             }
             await request('/identify', 'POST', {name: values.name, phone: values.phone, ...(fields.some(f => f.key === 'email') ? {email: values.email || null} : {}), department_id: department ? Number(department) : null, consent: consentItems.every(item => !item.required || accepted[item.id]), consents_accepted: consentItems.filter(item => accepted[item.id]).map(item => item.id), consent_version: 'contact-v1', captcha_token: captcha});
             setIdentified(true); setAskForm(false);
-            if (queued) {const text = queued; setQueued(null); await sendText(text);}
+            if (queued) {const text = queued; setQueued(null); await sendText(text, draftCard);}
+            else requestAnimationFrame(() => input.current?.focus());
         } catch (e) {setError(e instanceof Error ? e.message : 'Не удалось сохранить контакт.');}
         finally {setBusy(false);}
     }
     async function send(event?: FormEvent) {
         event?.preventDefault(); if (preview || busy || (closed && !fresh)) return;
         const text = pending?.body ?? body;
-        if (!identified && !anonymous) {if (text.trim()) {setQueued(text.trim()); setAskForm(true); setBody('');} return;}
-        await sendText(text);
+        const card = pending?.card ?? draftCard;
+        if (!identified && !anonymous) {if (text.trim() || card) {if (text.trim()) setQueued(text.trim()); setAskForm(true);} return;}
+        await sendText(text, card);
     }
     function quick(text: string) {
         if (preview) return;
         if (!identified && !anonymous) {setQueued(text); setAskForm(true); return;}
         void sendText(text);
     }
+    offerCar.current = (card: CarCard) => {
+        if (preview || blocked) return;
+        if (closed && !fresh) setFresh(true);
+        setDraftCard(card);
+        helloPending.current = true;
+        if (!identified && !anonymous && c.contact_form.when !== 'before') setAskForm(false);
+        requestAnimationFrame(() => input.current?.focus());
+    };
+    useEffect(() => {
+        if (!helloPending.current || booting) return;
+        helloPending.current = false;
+        const first = !messages.some(message => message.sender_type === 'visitor') && !queued;
+        const hello = carHello(c);
+        if (first && hello) setBody(current => current.trim() ? current : hello);
+    }, [booting, c, draftCard, messages, queued]);
     async function rate() {
         if (preview || !ratingScore) return; setBusy(true); setError('');
         try {await request('/rating', 'POST', {score: ratingScore, comment: ratingComment.trim() || null}); setRated(ratingScore);}
@@ -368,19 +415,21 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
                 {m.sender_type !== 'visitor' && <Face name={m.operator_name || c.name} url={m.operator_avatar_url ?? null} className="aw-avatar"/>}
                 <div className="aw-bubble-msg">
                     {m.sender_type !== 'visitor' && <small className="aw-meta" style={{marginTop: 0, marginBottom: 2}}>{m.operator_name || 'Консультант'}</small>}
-                    <div>{m.body}</div>
+                    {m.card?.name && <CarView card={m.card}/>}
+                    {!cardOnlyBody(m) && <div>{m.body}</div>}
                     {m.attachments.map(f => <button key={f.id} type="button" className="aw-retry" style={{position: 'static', display: 'block', marginTop: 6}} onClick={() => void download(f)}>↓ {f.name}</button>)}
                     <small className="aw-meta">{new Date(m.created_at).toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'})}{m.sender_type === 'visitor' && m.delivery_status === 'read' ? ' · Прочитано оператором' : ''}</small>
                 </div>
             </div>{m.dialog && all[i + 1]?.dialog !== m.dialog && <p className="aw-sys">Диалог завершён</p>}</Fragment>)}</div>
             {notes.map(text => <p key={text} className="aw-sys">{text}</p>)}
             {pending && <>
-                <div className="aw-row aw-me"><div className={`aw-bubble-msg ${failed ? 'aw-bad' : 'aw-sending'}`}><div>{pending.body}</div></div></div>
-                {failed && <div role="alert" className="aw-fail"><span>Не доставлено</span><button type="button" disabled={busy} onClick={() => void sendText(pending.body)}><RotateCw size={13}/>Повторить</button><button type="button" disabled={busy} onClick={cancelPending}>Отменить</button></div>}
+                <div className="aw-row aw-me"><div className={`aw-bubble-msg ${failed ? 'aw-bad' : 'aw-sending'}`}>{pending.card && <CarView card={pending.card}/>} {!cardOnlyBody(pending) && <div>{pending.body}</div>}</div></div>
+                {failed && <div role="alert" className="aw-fail"><span>Не доставлено</span><button type="button" disabled={busy} onClick={() => void sendText(pending.body, pending.card ?? null)}><RotateCw size={13}/>Повторить</button><button type="button" disabled={busy} onClick={cancelPending}>{pending.card ? 'Отменить' : 'Изменить текст'}</button></div>}
             </>}
             {queued && <div className="aw-row aw-me"><div className="aw-bubble-msg">{queued}</div></div>}
+            {draftCard && showForm && <div className="aw-draft aw-draft-form"><CarView card={draftCard}/><button type="button" aria-label="Убрать карточку" onClick={() => setDraftCard(null)}>×</button></div>}
             {showForm && <Card title="Представьтесь, пожалуйста"><form onSubmit={identify} aria-label="Контакты">
-                <p className="aw-note" style={{margin: '0 0 12px'}}>{queued ? 'Ваше сообщение отправится сразу после этого шага.' : 'Чтобы оператор мог вам ответить.'}</p>
+                <p className="aw-note" style={{margin: '0 0 12px'}}>{queued && !draftCard ? 'Ваше сообщение отправится сразу после этого шага.' : draftCard ? 'После этого шага можно отправить карточку автомобиля.' : 'Чтобы оператор мог вам ответить.'}</p>
                 {fields.map(field => field.key === 'phone'
                     ? <label className="aw-field" key={field.key}><span>{field.label}{field.required ? ' *' : ''}</span>
                         <em className="aw-mask" aria-hidden="true"><i>{values.phone}</i>{PHONE_MASK.slice(values.phone.length)}</em>
@@ -402,10 +451,11 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         </div>
         {(error || networkError) && !blocked && <div role="alert" className="aw-error" style={{padding: '4px 16px'}}>{error || networkError}</div>}
         {blocked && <p role="alert" className="aw-note" style={{padding: 16}}>Чат для вас недоступен.</p>}
-        {composerVisible && !blocked && <form className="aw-composer" onSubmit={e => void send(e)} aria-label="Сообщение">
+        {composerVisible && !blocked && <form className={`aw-composer${draftCard ? ' aw-has-draft' : ''}`} onSubmit={e => void send(e)} aria-label="Сообщение">
             {closed && !fresh ? <div style={{padding: '12px 16px 16px'}}><p className="aw-note">Диалог завершён.</p><button type="button" className="aw-btn" onClick={() => {setFresh(true); setError(''); requestAnimationFrame(() => input.current?.focus());}}>Начать новый диалог</button></div> : <>
+                {draftCard && <div className="aw-draft"><CarView card={draftCard}/><button type="button" aria-label="Убрать карточку" onClick={() => setDraftCard(null)}>×</button></div>}
                 <textarea ref={input} aria-label="Ваше сообщение" maxLength={2000} value={body} disabled={(busy && !preview) || !!pending || preview} placeholder="Введите сообщение" onChange={e => setBody(e.target.value)} onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); void send();}}}/>
-                <button className={`aw-send${body.trim() ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || !!pending || !body.trim()}><ArrowUp size={18}/></button>
+                <button className={`aw-send${body.trim() || draftCard ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || !!pending || (!body.trim() && !draftCard)}><ArrowUp size={18}/></button>
                 <div className="aw-tools">
                     <button type="button" aria-label="Эмодзи" title="Эмодзи" aria-expanded={emojiOpen} aria-haspopup="true" disabled={preview || busy || !!pending} onClick={() => setEmojiOpen(open => !open)}><Smile size={18}/></button>
                 </div>
