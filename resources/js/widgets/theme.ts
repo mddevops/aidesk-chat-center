@@ -259,7 +259,13 @@ export const STATIC_CSS = `
 .aw-x{position:absolute;top:10px;right:8px;z-index:2;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#fff;font-size:22px;line-height:1;cursor:pointer;opacity:.85}
 .aw-x:hover,.aw-x:focus-visible{opacity:1;background:rgba(255,255,255,.18)}
 .aw-head.aw-drag{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
-.aw-body{position:relative;flex:1;min-height:0;overflow-y:auto;padding:12px 16px 0;background-image:var(--aw-pattern);background-size:64px 64px;overscroll-behavior:contain}
+.aw-body{position:relative;flex:1;min-height:0;overflow-y:auto;padding:12px 16px 0;background-image:var(--aw-pattern);background-size:64px 64px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(90,98,108,.28) transparent}
+.aw-body::-webkit-scrollbar,.aw-composer textarea::-webkit-scrollbar{width:5px}
+.aw-body::-webkit-scrollbar-track,.aw-composer textarea::-webkit-scrollbar-track{background:transparent}
+.aw-body::-webkit-scrollbar-thumb,.aw-composer textarea::-webkit-scrollbar-thumb{background:rgba(90,98,108,.28);border-radius:99px}
+.aw-body::-webkit-scrollbar-thumb:hover,.aw-composer textarea::-webkit-scrollbar-thumb:hover{background:rgba(90,98,108,.42)}
+.aw-dark .aw-body,.aw-dark .aw-composer textarea{scrollbar-color:rgba(255,255,255,.22) transparent}
+.aw-dark .aw-body::-webkit-scrollbar-thumb,.aw-dark .aw-composer textarea::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22)}
 .aw-row{display:flex;align-items:flex-end;gap:8px;margin:0 0 10px}
 .aw-row.aw-me{justify-content:flex-end}
 .aw-avatar{flex:none;width:28px;height:28px;border-radius:50%;background:var(--aw-paint);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}
@@ -269,12 +275,17 @@ export const STATIC_CSS = `
 .aw-car{display:flex;align-items:center;gap:10px;min-width:220px;max-width:280px;padding:8px;overflow:hidden;border-radius:12px;background:#fff;color:#1b1f23;text-decoration:none;box-shadow:0 1px 2px rgba(15,23,20,.08)}
 .aw-me .aw-car{background:#fff;color:#1b1f23}
 .aw-dark .aw-car,.aw-dark .aw-me .aw-car{background:#1d2027;color:#e8eaed}
-.aw-car img{display:block;flex:none;width:72px;height:72px;border-radius:8px;object-fit:cover;background:#e8eaed}
+.aw-car img{display:block;flex:none;width:104px;height:70px;border-radius:8px;object-fit:contain;object-position:center;background:#f3f4f6}
+.aw-dark .aw-car img{background:#15181e}
 .aw-car-text{min-width:0;display:flex;flex-direction:column;gap:4px}
 .aw-car b{display:block;font-size:14px;line-height:1.3;font-weight:600}
 .aw-car em{display:block;font-style:normal;font-size:13px;line-height:1.3;font-weight:700}
-.aw-bubble-msg:has(.aw-car),.aw-me .aw-bubble-msg:has(.aw-car){padding:4px;background:transparent;color:#1b1f23}
-.aw-dark .aw-bubble-msg:has(.aw-car),.aw-dark .aw-me .aw-bubble-msg:has(.aw-car){color:#e8eaed}
+.aw-bubble-msg.aw-has-car,.aw-me .aw-bubble-msg.aw-has-car{max-width:86%;padding:6px;background:#fff;color:#1b1f23;box-shadow:0 1px 2px rgba(15,23,20,.08)}
+.aw-dark .aw-bubble-msg.aw-has-car,.aw-dark .aw-me .aw-bubble-msg.aw-has-car{background:#2b2f39;color:#e8eaed}
+.aw-has-car .aw-car{width:100%;min-width:0;max-width:none;box-shadow:none;background:#f6f7f8}
+.aw-dark .aw-has-car .aw-car{background:#23272f}
+.aw-has-car .aw-car-caption{padding:8px 8px 2px;white-space:pre-wrap}
+.aw-has-car .aw-meta{padding:2px 8px 4px}
 .aw-meta{display:block;margin-top:3px;font-size:11px;opacity:.7}
 .aw-sys{margin:0 0 10px;text-align:center;font-size:13px;color:#6a737d}
 .aw-dark .aw-sys{color:#9aa0a6}
@@ -305,23 +316,22 @@ export const STATIC_CSS = `
 .aw-scale button[aria-pressed=true]{border-color:var(--aw-client);color:var(--aw-client);box-shadow:inset 0 0 0 1px var(--aw-client)}
 .aw-error{margin:0 0 8px;font-size:12px;color:#c4301f}
 .aw-dark .aw-error{color:#ff9d92}
-.aw-composer{position:relative;flex:none;height:110px;border-top:1px solid #e6e8eb;background:#fff;z-index:4}
-.aw-composer.aw-has-draft{height:auto}
+.aw-composer{position:relative;flex:none;display:flex;flex-direction:column;min-height:110px;border-top:1px solid #e6e8eb;background:#fff;z-index:4}
 .aw-dark .aw-composer{background:#1d2027;border-top-color:#333844}
-.aw-composer textarea{display:block;width:100%;height:76px;padding:14px 58px 0 16px;border:0;resize:none;outline:0;background:transparent;color:inherit;font:inherit;font-size:var(--aw-size);line-height:20px}
+.aw-composer textarea{display:block;width:100%;min-height:56px;max-height:128px;padding:12px 16px 4px;border:0;resize:none;outline:0;background:transparent;color:inherit;font:inherit;font-size:var(--aw-size);line-height:20px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(90,98,108,.28) transparent}
 .aw-draft{position:relative;padding:8px 36px 8px 10px;border-bottom:1px solid #e6e8eb}
 .aw-dark .aw-draft{border-bottom-color:#333844}
 .aw-draft-form{margin:0 0 12px;border:1px solid #e6e8eb;border-radius:12px}
 .aw-draft .aw-car{max-width:none;box-shadow:none;padding:0;background:transparent}
 .aw-draft button{position:absolute;top:8px;right:8px;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;opacity:.6}
-.aw-send{position:absolute;top:12px;right:13px;width:34px;height:34px;border:0;border-radius:50%;background:#f1f0f0;color:#fff;cursor:pointer;display:grid;place-items:center;transition:background-color .2s}
-.aw-has-draft .aw-send{top:auto;bottom:42px}
+.aw-composer-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 10px 8px 8px}
+.aw-send{position:static;flex:none;width:34px;height:34px;border:0;border-radius:50%;background:#f1f0f0;color:#fff;cursor:pointer;display:grid;place-items:center;transition:background-color .2s}
 .aw-send.aw-ready{background:var(--aw-client)}
 .aw-send:disabled{cursor:default}
-.aw-tools{position:absolute;left:6px;bottom:6px;display:flex;align-items:center;gap:4px;font-size:12px}
+.aw-tools{position:static;display:flex;align-items:center;gap:4px;font-size:12px}
 .aw-tools button{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:#8a9199;cursor:pointer}
 .aw-tools button:hover,.aw-tools button[aria-expanded=true]{background:rgba(128,128,128,.14)}
-.aw-emoji{position:absolute;left:6px;bottom:42px;z-index:5;display:grid;grid-template-columns:repeat(5,36px);gap:2px;padding:6px;border:1px solid #e6e8eb;border-radius:10px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.aw-emoji{position:absolute;left:6px;bottom:48px;z-index:5;display:grid;grid-template-columns:repeat(5,36px);gap:2px;padding:6px;border:1px solid #e6e8eb;border-radius:10px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.2)}
 .aw-dark .aw-emoji{background:#262a33;border-color:#333844}
 .aw-emoji button{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;font-size:22px;line-height:1;cursor:pointer}
 .aw-emoji button:hover,.aw-emoji button:focus-visible{background:rgba(128,128,128,.18);outline:0}

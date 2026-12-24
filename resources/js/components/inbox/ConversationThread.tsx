@@ -55,7 +55,7 @@ function PhoneLink({raw, saved, onSave}: {raw: string; saved: boolean; onSave?: 
 
 function CarCardView({card}: {card: CarCard}) {
     const inner = <>
-        {card.image && <img src={card.image} alt="" referrerPolicy="no-referrer" className="size-[72px] shrink-0 rounded-lg object-cover"/>}
+        {card.image && <img src={card.image} alt="" referrerPolicy="no-referrer" className="h-[70px] w-[104px] shrink-0 rounded-lg bg-muted object-contain object-center"/>}
         <span className="min-w-0">
             <span className="block font-medium leading-snug">{card.name}</span>
             {card.price && <span className="mt-1 block text-[15px] font-semibold">{card.price}</span>}

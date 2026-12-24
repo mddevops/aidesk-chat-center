@@ -288,6 +288,12 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
         return () => {disposed = true; echo?.disconnect(); setLive(false); clearInterval(interval); window.removeEventListener('online', restore); window.removeEventListener('focus', restore);};
     }, [credential, preview]);
     useLayoutEffect(() => {if (atBottom.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; markRead();}, [messages, showForm, showRating, invites, notes, pending, failed]);
+    useLayoutEffect(() => {
+        const el = input.current;
+        if (!el) return;
+        el.style.height = '0px';
+        el.style.height = `${Math.min(Math.max(el.scrollHeight, 56), 128)}px`;
+    }, [body, draftCard, composerVisible, pending]);
     useEffect(() => {
         const last = [...messages].reverse().find(message => message.sender_type !== 'visitor');
         if (!last) return;
@@ -413,17 +419,17 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             {quickItems.length > 0 && <div className="aw-quick">{quickItems.map((text, index) => <button key={index} type="button" onClick={() => quick(text)}>{text}</button>)}</div>}
             <div aria-live="polite" aria-label="Сообщения">{all.map((m, i) => <Fragment key={m.id}><div className={`aw-row${m.sender_type === 'visitor' ? ' aw-me' : ''}`}>
                 {m.sender_type !== 'visitor' && <Face name={m.operator_name || c.name} url={m.operator_avatar_url ?? null} className="aw-avatar"/>}
-                <div className="aw-bubble-msg">
+                <div className={`aw-bubble-msg${m.card?.name ? ' aw-has-car' : ''}`}>
                     {m.sender_type !== 'visitor' && <small className="aw-meta" style={{marginTop: 0, marginBottom: 2}}>{m.operator_name || 'Консультант'}</small>}
                     {m.card?.name && <CarView card={m.card}/>}
-                    {!cardOnlyBody(m) && <div>{m.body}</div>}
+                    {!cardOnlyBody(m) && <div className={m.card?.name ? 'aw-car-caption' : undefined}>{m.body}</div>}
                     {m.attachments.map(f => <button key={f.id} type="button" className="aw-retry" style={{position: 'static', display: 'block', marginTop: 6}} onClick={() => void download(f)}>↓ {f.name}</button>)}
                     <small className="aw-meta">{new Date(m.created_at).toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'})}{m.sender_type === 'visitor' && m.delivery_status === 'read' ? ' · Прочитано оператором' : ''}</small>
                 </div>
             </div>{m.dialog && all[i + 1]?.dialog !== m.dialog && <p className="aw-sys">Диалог завершён</p>}</Fragment>)}</div>
             {notes.map(text => <p key={text} className="aw-sys">{text}</p>)}
             {pending && <>
-                <div className="aw-row aw-me"><div className={`aw-bubble-msg ${failed ? 'aw-bad' : 'aw-sending'}`}>{pending.card && <CarView card={pending.card}/>} {!cardOnlyBody(pending) && <div>{pending.body}</div>}</div></div>
+                <div className="aw-row aw-me"><div className={`aw-bubble-msg${pending.card ? ' aw-has-car' : ''} ${failed ? 'aw-bad' : 'aw-sending'}`}>{pending.card && <CarView card={pending.card}/>} {!cardOnlyBody(pending) && <div className={pending.card ? 'aw-car-caption' : undefined}>{pending.body}</div>}</div></div>
                 {failed && <div role="alert" className="aw-fail"><span>Не доставлено</span><button type="button" disabled={busy} onClick={() => void sendText(pending.body, pending.card ?? null)}><RotateCw size={13}/>Повторить</button><button type="button" disabled={busy} onClick={cancelPending}>{pending.card ? 'Отменить' : 'Изменить текст'}</button></div>}
             </>}
             {queued && <div className="aw-row aw-me"><div className="aw-bubble-msg">{queued}</div></div>}
@@ -455,9 +461,11 @@ export function WidgetRuntime({configuration: c, channel = '', parentOrigin = ''
             {closed && !fresh ? <div style={{padding: '12px 16px 16px'}}><p className="aw-note">Диалог завершён.</p><button type="button" className="aw-btn" onClick={() => {setFresh(true); setError(''); requestAnimationFrame(() => input.current?.focus());}}>Начать новый диалог</button></div> : <>
                 {draftCard && <div className="aw-draft"><CarView card={draftCard}/><button type="button" aria-label="Убрать карточку" onClick={() => setDraftCard(null)}>×</button></div>}
                 <textarea ref={input} aria-label="Ваше сообщение" maxLength={2000} value={body} disabled={(busy && !preview) || !!pending || preview} placeholder="Введите сообщение" onChange={e => setBody(e.target.value)} onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey) {e.preventDefault(); void send();}}}/>
-                <button className={`aw-send${body.trim() || draftCard ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || !!pending || (!body.trim() && !draftCard)}><ArrowUp size={18}/></button>
-                <div className="aw-tools">
-                    <button type="button" aria-label="Эмодзи" title="Эмодзи" aria-expanded={emojiOpen} aria-haspopup="true" disabled={preview || busy || !!pending} onClick={() => setEmojiOpen(open => !open)}><Smile size={18}/></button>
+                <div className="aw-composer-bar">
+                    <div className="aw-tools">
+                        <button type="button" aria-label="Эмодзи" title="Эмодзи" aria-expanded={emojiOpen} aria-haspopup="true" disabled={preview || busy || !!pending} onClick={() => setEmojiOpen(open => !open)}><Smile size={18}/></button>
+                    </div>
+                    <button className={`aw-send${body.trim() || draftCard ? ' aw-ready' : ''}`} aria-label="Отправить" disabled={busy || !!pending || (!body.trim() && !draftCard)}><ArrowUp size={18}/></button>
                 </div>
                 {emojiOpen && <div className="aw-emoji" role="group" aria-label="Выберите эмодзи" onKeyDown={e => {if (e.key === 'Escape') {e.stopPropagation(); setEmojiOpen(false); input.current?.focus();}}}>{EMOJI.map(emoji => <button key={emoji} type="button" aria-label={emoji} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
             </>}
